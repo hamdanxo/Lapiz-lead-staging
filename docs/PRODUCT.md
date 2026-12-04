@@ -53,7 +53,7 @@ Push creates a Zoho CRM Lead with: Company, Last Name (contact or company), Lead
 
 - **Drafts**: waiting for review. Select all ready → push together.
 - **Filtered out**: WhatsApp messages without a keyword, or anything parked there by hand. "Move to Drafts" if one was real.
-- **Sent to CRM**: everything pushed, with "Open in CRM". Can be recalled (see below) or removed from the list (the CRM lead is untouched).
+- **Sent to CRM**: everything pushed, with "Open in CRM". Shows the Books customer question and what the lead earned (see below). Can be recalled (see below) or removed from the list (the CRM lead is untouched).
 - **Reports**: how many leads actually reached the CRM, by period, salesman, brand and source. Read-only.
 
 All three lead lists have a **Newest first / Oldest first** toggle above them. Drafts and Filtered out sort by the date the lead came in; Sent to CRM sorts by the date it was sent.
@@ -68,6 +68,40 @@ Counts **only leads that were pushed to Zoho CRM**, by the date the lead came in
 - **What it shows**: one total, a table by salesman (count and share %), a table by brand, a table by month with empty months left in so a quiet month is visible, and the matching leads underneath (date in, date sent, company, salesman, brands, source), newest first. The table shows the newest 200; **Export CSV** gives every lead in the filtered period.
 - One lead can carry several brands, so the brand counts add up to more than the total. The screen says so.
 - A lead whose salesman or brand is missing is grouped as "No salesman" / "No brand" and cannot be clicked as a filter.
+
+## What a lead earned (Zoho Books)
+
+The point of this part is to answer "did that lead turn into money?" without anybody typing anything into a spreadsheet. **Zoho Books is read only** — the app copies out of it every night and never writes, edits or deletes anything there.
+
+Every night at 2am Dubai time the app:
+
+1. Copies all customers from both Books organisations — `719219457` (Dubai and Sharjah) and `791250515` (Abu Dhabi).
+2. Tries to match each lead that was **sent to CRM** to one of those customers, best signal first: **same TRN → same phone → same email → a close company name** ("ABC Trading LLC" and "A.B.C Trading" count as the same).
+3. For the matches a person has confirmed, copies that customer's quotes, invoices and credit notes dated from the lead date onwards, with their line items (item, quantity, rate).
+
+### The Yes / No question
+
+A match the app found is only a **suggestion**. The lead card in **Sent to CRM** asks "Same customer as X in Books?" with **Yes** and **No**, and says which signal it used.
+
+- **Yes** confirms it. The documents are pulled on the next run (or press **Sync now** in Settings).
+- **No** means it is the wrong customer. That customer is remembered as wrong so the same one is never suggested again, and the app looks for a different one the next night.
+- **Only confirmed matches count.** A suggestion shows no money.
+- A lead that matched nobody is tried again every night, because the customer may only be created in Books later.
+
+### How the money is worked out
+
+- **Revenue before VAT: invoices minus credit notes.** Nothing else. There is deliberately **no profit figure**, even though Books returns one.
+- **Quotes are not money.** They are shown separately ("3 quotes worth AED 20,000") and never added to the revenue.
+- **Draft and cancelled (void) documents are ignored.**
+- **The counting window.** A document only counts if it is dated between the day the lead came in and **180 days** later (both days included). That is `count_window_days` in Settings and can be changed.
+- **The credit always goes to the lead's salesman.** If Books invoiced the work under a different salesperson, the card says "Invoiced under X. The lead still counts for *the lead's salesman*." The money does not move.
+- **Existing customers count fully.** If the customer had already bought from Lapiz before the lead arrived, the lead is marked internally as an existing customer, but its revenue is **not** split, shared or reduced. The marker is hidden; it is only there in case the rule changes later.
+
+### What takes a few weeks to warm up
+
+Books only returns a customer's TRN on a one-customer-at-a-time call, and there are thousands of customers, so the app fills those in 250 a night rather than hammering the API. Until a customer's TRN has been read, that lead can still match on phone, email or name — the TRN just is not available as the first choice yet. In practice many Books customers have no TRN filled in at all, so phone and name do most of the work.
+
+A customer who exists in **both** organisations is treated as one customer and the Dubai org is used, so revenue booked in the Abu Dhabi org against the same name is not added in. Worth knowing if a lead looks lower than expected.
 
 ## Moving leads between tabs
 
@@ -92,16 +126,20 @@ Pushing is never a "move": it always goes through Push to CRM, which checks the 
 
 - Zoho CRM connection (Self Client made while logged in as Adil).
 - Zoho Mail connection (Self Client made while logged in as Tarun).
+- Zoho Books connection, read only (reuses the CRM Self Client's ID and secret).
 - Round-robin salesmen.
 - WhatsApp keywords.
 - Mayur's WhatsApp numbers.
+- Counting window (`count_window_days`, default 180).
+- **Sync now** for the Books copy, with when it last finished and what it did (customers copied, leads matched, documents pulled, problems).
 
 ## Business rules worth remembering
 
 - Products `Elevator, Forbo, Innobit, Tiles, Mosaics` exist in the CRM for old leads but are hidden in the app (`HIDDEN_PRODUCTS` in `lib/zoho.js`).
 - UAE phone numbers are stored as `+9715XXXXXXXX` / `+9714XXXXXXX`.
 - One shared login means "pushed by" always reads "Lead app". Per-person logins are a possible future change, not a current need.
-- Nothing fetches automatically; someone presses **Fetch leads**. (A scheduled fetch is a candidate improvement.)
+- Nothing fetches automatically; someone presses **Fetch leads**. (A scheduled fetch is a candidate improvement.) The **Books** copy is the one thing that does run on a schedule, nightly at 2am Dubai.
+- Zoho Books is **read only, always**. The app has read-only scopes and makes only GET requests. Nothing it does can change a customer, an invoice or anything else in Books.
 
 ## Not in scope / dropped
 

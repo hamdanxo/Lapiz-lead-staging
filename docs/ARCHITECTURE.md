@@ -6,9 +6,10 @@
 |---|---|---|
 | Framework | Next.js 14, App Router, plain JavaScript, React 18 | `jsconfig.json` maps `@/*` to the repo root |
 | Hosting | Vercel, region `bom1` (Mumbai) | `vercel.json`. Deploys on every push to `main`. |
-| Database | Supabase Postgres | Tables `drafts`, `settings`, `draft_docs`. RLS on, so only the server (service-role key) can read/write. |
+| Database | Supabase Postgres | Tables `drafts`, `settings`, `draft_docs`, `books_contacts`, `lead_docs`. RLS on, so only the server (service-role key) can read/write. |
 | File storage | Supabase Storage bucket `lead-docs` (private, 20 MB/file) | Browser uploads via signed URLs; downloads via 1-hour signed links |
 | CRM | Zoho CRM API v8 | OAuth Self Client, refresh token stored in `settings` |
+| Books | Zoho Books API v3, **read only** | Two orgs: `719219457` (Dubai and Sharjah), `791250515` (Abu Dhabi). Rides on the CRM Self Client. Nightly copy only; nothing is ever written to Books. |
 | Email | Zoho Mail API | Reads Tarun's "Leads" and "Sent" folders |
 | AI | Groq, `llama-3.3-70b-versatile`, JSON mode | Free tier. Only fills blanks. |
 | PDF text | `unpdf` | Used for TRN detection and AI input |
@@ -27,8 +28,9 @@ app/
     login/route.js     check APP_PIN, set signed cookie; 10 wrong tries per IP = 15 min lock (stored in settings)
     logout/route.js    clear cookie
     meta/route.js      salesmen + picklists (15 min cache) + which Zoho connections exist
-    drafts/route.js    GET list by status (+counts +docs, ?sort=new|old); PATCH edit fields / delete / move (incl. recall) / remove_sent
+    drafts/route.js    GET list by status (+counts +docs +money, ?sort=new|old); PATCH edit fields / delete / move (incl. recall) / remove_sent / books_match
     reports/route.js   GET counts of pushed leads by period/salesman/brand/source, or ?format=csv
+    books-sync/route.js GET = the nightly cron run (needs CRON_SECRET) or the state; POST = "Sync now"
     fetch/route.js     POST → lib/drafts.runFetch()
     push/route.js      POST {ids} → create CRM leads + attach docs
     docs/route.js      GET links; POST upload-url / register / sync; DELETE file
@@ -41,13 +43,16 @@ lib/
   session.js   HMAC-signed cookie token; works in Edge middleware and Node routes
   pin.js       timing-safe PIN compare with a 1.5 s delay on failure
   db.js        Supabase service-role client; getSetting/setSetting on the settings table
-  text.js      pure helpers: phone/TRN/company normalisation, keyword match, WhatsApp classify, round robin, HTML strip, forward detection, TRN finder. Unit-tested.
-  zoho.js      OAuth token refresh, CRM users/picklists (cached), create lead, attach file, Mail folder/message/attachment reads
+  text.js      pure helpers: phone/TRN/company normalisation (`phone9` is the phone match key), keyword match, WhatsApp classify, round robin, HTML strip, forward detection, TRN finder. Unit-tested.
+  zoho.js      OAuth token refresh (`token(kind)`, exported for Books), CRM users/picklists (cached), create lead, attach file, Mail folder/message/attachment reads
   groq.js      parseLead(): prompt + JSON parse + picklist validation
   drafts.js    insertDraft (round robin + dedupe on external_id), moveDraft (tab moves + CRM recall), fetchEmail, enrichPending (AI), flagDuplicates, salesmanNames, runFetch
   docs.js      storage paths, extractText (PDF/txt), storeDoc, registerUpload, saveEmailDocs, trnFromDocs, pushDocsToCrm, docsWithLinks
   whatsapp.js  webhookAuthorized() (signature or URL key, fail closed), messageText(). Unit-tested.
-  reports.js   pure period maths in Dubai time (periodRange, monthsInRange, monthKey), summarise(), toCsv(). Unit-tested.
+  reports.js   pure period maths in Dubai time (periodRange, monthsInRange, monthKey, dayKey), summarise(), toCsv(). Unit-tested.
+  roi.js       pure money logic: the two org ids, matching keys (trnKey/phone9/emailKey/nameKey), buildIndex + matchLead, the counting window (addDays/inWindow/countableDocs), revenue(), leadMoney(), invoicedUnder(). Unit-tested.
+  books.js     Zoho Books reads only, with a per-org pacer (90 calls/minute): contactsPage, contactDetail, docList, docDetail, hadInvoiceBefore
+  books-sync.js the nightly job: four stages (contacts → match → docs → trn) with a time budget and a saved cursor; answerMatch() for the Yes/No on the card
   supabase-browser.js  anon client, used only for uploadToSignedUrl
 middleware.js  redirects to /login unless the cookie is valid; /login, /counter, /api/* and images are public
 supabase/schema.sql    full schema, idempotent, run in Supabase SQL Editor
@@ -67,6 +72,7 @@ One row per lead. Key columns:
 - `raw_text` the original message (max 20 000 chars). Email format: `Subject: …\nFrom: …\nForwarded to: <name>\n\n<body>`. The "Forwarded to" line is how the app remembers a lead was already forwarded.
 - Lead fields: `company, contact_name, phone, email, approx_qty, trn, customer_category, products text[], salesman_id, salesman_name, notes`
 - Bookkeeping: `parsed` (AI done), `dup_warning`, `crm_lead_id`, `push_error` (also used for non-fatal notes), `created_by`, `pushed_by`, `pushed_at`
+- Books link (pushed leads only): `books_contact_id`, `books_org`, `books_match_method` ∈ trn | phone | email | name, `books_match_status` ∈ suggested | confirmed | no_match, `books_match_name` (the Books company name, so the card needs no join), `books_rejected` (`"org:id"` values a person answered No to, so the same wrong customer is not suggested again), `books_docs_at` (last document refresh), `books_invoiced_under`, `existing_customer` (hidden marker)
 
 ### `settings` (key → jsonb)
 | key | value |
@@ -74,12 +80,24 @@ One row per lead. Key columns:
 | `rotation` | `{ ids: [salesmanId…], next: n }` |
 | `keywords` | `["need", …]` |
 | `mayur_numbers` | `["9715…"]` digits only |
-| `zoho_crm`, `zoho_mail` | `{ client_id, client_secret, refresh_token, access_token, expires_at, account_id?, folder_id?, sent_folder_id? }` |
+| `zoho_crm`, `zoho_mail`, `zoho_books` | `{ client_id, client_secret, refresh_token, access_token, expires_at, account_id?, folder_id?, sent_folder_id? }` |
+| `count_window_days` | `180` — how many days after a lead a document still counts towards it |
+| `books_sync` | the nightly job's cursor and figures: `{ stage, org_i, page, started_at, counts, errors, last: { at, counts, errors } }`. `last` is the finished pass (what Settings shows); the rest is the pass still running. |
 | `crm_cache` | `{ at, users, customerCategories, products }` 15-min cache |
 | `login_fail:<ip>` | `{ n, at }` lockout counter |
 
 ### `draft_docs`
 `draft_id → drafts.id` (cascade), `name, mime, size, path` (storage key `<draftId>/<ts>-<rand>-<safeName>`), `source` ∈ email | upload, `text` (extracted, ≤20 000 chars), `crm_attachment_id` (set once sent; `'sent'` if Zoho returned no id).
+
+### `books_contacts`
+A copy of every customer in both Books orgs, primary key `(org, contact_id)`. `company_name`, `phones`/`emails` (as Books has them), `extra_phones`/`extra_emails` (from the contact persons), `trn`, `salesperson` (the customer's owner in Books), `vat_registered`, `last_modified`, `detailed_at` (null = the per-contact call still to be made).
+
+**Why two stages:** the Books contacts *list* does not return the TRN or the owner — only `GET /contacts/{id}` does, one call per customer. There are thousands of customers, so those two fields are back-filled 250 a night (`detailed_at` marks who is done) instead of blocking everything else. Matching therefore works on phone, email and name from the first night and gains TRN accuracy over the following weeks. A TRN is also picked up free whenever a document is read, because every invoice carries the customer's `tax_reg_no`.
+
+### `lead_docs`
+`draft_id → drafts.id` (cascade), `org`, `doc_type` ∈ estimate | invoice | creditnote, `doc_id`, `number`, `doc_date`, `status`, `total_before_vat`, `salesperson`, `line_items` jsonb (`[{ name, quantity, rate }]`), `last_modified`. Unique on `(draft_id, doc_type, doc_id)`.
+
+`total_before_vat` is the document's `sub_total` minus any org-level `discount_total`. **No profit figure is stored**, even though the Books API returns one.
 
 ## Request flows
 
@@ -110,6 +128,29 @@ Counts only leads with `status = 'pushed'`, by `created_at` (the day the lead ca
 `periodRange()` (`lib/reports.js`, pure, tested) turns the picker into a half-open range `[from, to)` of ISO instants. **All grouping is Dubai time**: the UAE is UTC+4 all year with no daylight saving, so the code shifts by exactly four hours instead of using a timezone library. Weeks start Monday. A bad date returns 400 with a plain sentence.
 
 The route reads the matching leads in pages of 1000 (narrow columns only, `drafts_status_idx` covers it) and counts them in `summarise()`: one total, by salesman (count + share %), by brand (a lead with three brands counts in all three, so brand counts can exceed the total), and by month with empty months filled in so a gap is visible. It returns the newest 200 leads for the table on screen; `?format=csv` returns every matching lead as CSV (UTF-8 BOM for Excel, dates as `YYYY-MM-DD` Dubai). Nothing is counted in the browser.
+
+### What a lead earned (`/api/books-sync`, nightly)
+
+`vercel.json` runs `GET /api/books-sync` at `0 22 * * *` (Vercel crons are UTC, so 22:00 UTC = **2am Dubai**). Vercel sends `Authorization: Bearer $CRON_SECRET`; without a matching secret the GET falls back to `requireUser()` and only returns the state, so an unauthenticated caller can never start a run. `POST` is the "Sync now" button.
+
+A Vercel function is capped at 60 s, so `runBooksSync()` works to a **50-second budget** and saves a cursor in `settings.books_sync`. It runs four stages in order, each one reporting its own errors and handing over so a broken stage never hides the rest:
+
+1. **contacts** — `GET /contacts?contact_type=customer` in pages of 200 for each org, upserted into `books_contacts`.
+2. **match** — every pushed lead with no match, or `no_match` from last time, is matched by `matchLead()`: **TRN, then phone, then email, then a close company name**. A hit is stored as `suggested`; nothing found is `no_match` and is retried the next night. A `books_rejected` entry is skipped.
+3. **docs** — for each `confirmed` lead, estimates, invoices and credit notes dated from the lead day onwards (`date_start`), then `GET /{type}/{id}` for the amount before VAT and the line items. A document whose `last_modified_time` has not changed is **not** read again. `hadInvoiceBefore()` sets `existing_customer`. Leads already refreshed in this pass are excluded, and a lead whose window has closed and has been read since is skipped, so the stage always runs out of work.
+4. **trn** — 250 per-contact calls, VAT-registered first, filling `trn` and `salesperson`.
+
+One pass ends at stage `done` and is recorded as `last`; the next night starts a fresh pass. If a pass does not finish inside the budget it simply carries on the next night, and "Sync now" calls the route up to ten times in a row to push a pass through immediately.
+
+**Rate limit:** `lib/books.js` paces every call per org with a sliding one-minute window of 90 (the limit is 100), and retries a 429 twice after 20 s. Every Books request is a GET — nothing in the app can create, change or delete anything in Books.
+
+**Counting rules** (`lib/roi.js`, pure and tested):
+- Money is **revenue before VAT: invoices minus credit notes.** Quotes are shown separately and never added in. No profit.
+- `void` and `draft` documents are skipped. Lapiz invoices commonly sit in status `approved`, so the test is a deny-list, not an allow-list.
+- A document counts only if dated between the lead day and `count_window_days` (default 180) after it, both ends included. The lead day comes from `dayKey(created_at)` in Dubai time; Books dates are plain calendar days in the same timezone, so they are compared as days and never turned into instants.
+- The credit always belongs to the **lead's** salesman. If Books invoiced it under somebody else, the card says "Invoiced under X" and the money does not move.
+- Existing customers count **fully**: nothing is split or scaled.
+- The same customer often exists in both orgs. Candidates sharing a normalised name are treated as one customer and the Dubai org is picked; two genuinely different companies behind one phone number are left for a person (that signal is skipped and the next one is tried).
 
 ### WhatsApp (`/api/whatsapp`, Meta Cloud API format)
 `GET` answers Meta's verification (`hub.verify_token` = `WHATSAPP_VERIFY_TOKEN`). `POST` must pass `webhookAuthorized()` (`lib/whatsapp.js`): if `WHATSAPP_APP_SECRET` is set, `x-hub-signature-256` must match; otherwise the `?key=` in the URL must equal `WHATSAPP_WEBHOOK_KEY`; with neither set every post is rejected (401). Only `changes[].field === 'messages'` is processed; coexistence extras (`smb_message_echoes` = staff replies from the phone, `history`, `smb_app_state_sync`) are skipped. For each message: `messageText(m)` → `classifyWhatsApp(sender, text)` → Mayur+`/lead` = draft (source Mayur); Mayur without tag = append to his draft from the last 10 min, else drop; others = draft if keyword, else filtered. `external_id = wa:<message id>` makes Meta's retries harmless. Always returns 200 fast so Meta doesn't retry.
@@ -144,6 +185,7 @@ Why the URL key: Meta signs webhooks with the secret of the app that holds the s
 | `WHATSAPP_VERIFY_TOKEN` | Any long random string; Meta's GET handshake must present it |
 | `WHATSAPP_WEBHOOK_KEY` | Long random string that must appear as `?key=` in the webhook URL registered with Meta/Dualhook |
 | `WHATSAPP_APP_SECRET` | Optional. Only if a signing secret for `x-hub-signature-256` is available; then it takes precedence over the key |
+| `CRON_SECRET` | Long random string. Vercel sends it as a bearer token on the nightly `/api/books-sync` run; without it set, the cron cannot start a run |
 
 Zoho client ids/secrets and refresh tokens are **not** env vars; they are stored in the `settings` table by the Connect flow.
 
@@ -157,7 +199,8 @@ Zoho client ids/secrets and refresh tokens are **not** env vars; they are stored
 
 ## Limits and timeouts
 
-- `/api/fetch`, `/api/push`, `/api/docs` set `maxDuration = 60` (Vercel function limit); `/api/reports` sets 30.
+- `/api/fetch`, `/api/push`, `/api/docs`, `/api/books-sync` set `maxDuration = 60` (Vercel function limit); `/api/reports` sets 30.
+- Books sync: a 50-second budget per run, 90 calls per minute per org, 250 per-contact calls and 40 leads' documents per run.
 - Reports read at most 25 000 pushed leads per request (25 pages of 1000) and show the newest 200 in the table; the CSV has them all.
 - Fetch reads 30 newest emails and 200 sent emails; AI handles 15 drafts per run.
 - Files: 20 MB each (CRM limit). Text extraction capped at 20 000 chars; AI sees 3 000 chars of message + 3 000 of documents.

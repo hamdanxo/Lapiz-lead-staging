@@ -173,6 +173,17 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--sky); }
   font: 400 13px var(--sans); letter-spacing: 0; text-transform: none; background: rgba(3, 10, 24, 0.35); transition: all .2s; }
 .drop:hover, .drop.over { border-color: rgba(255, 255, 255, 0.7); background: var(--sky-soft); color: var(--ink); }
 
+/* the "same customer as X in Books?" question, and what the lead earned */
+.alert.match { align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.match-btns { display: flex; gap: 8px; flex: none; }
+.alert.match .btn { padding: 5px 14px; border-color: rgba(255, 210, 122, 0.5); color: var(--amber); }
+.alert.match .btn:hover:not(:disabled) { background: var(--ink); color: #071226; border-color: var(--ink); }
+.earned { margin-top: 14px; padding: 13px 16px; border-radius: 14px; background: var(--green-soft); border: 1px solid rgba(143, 227, 192, 0.25); }
+.earned .label { display: block; font: 600 10.5px var(--sans); letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.earned-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.earned-n { font: 500 30px/1 var(--serif); letter-spacing: -0.5px; color: var(--green); white-space: nowrap; }
+.earned p { margin: 8px 0 0; }
+
 /* reports */
 .listbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 0 2px 10px; }
 .report { display: grid; gap: 18px; padding-bottom: 40px; }

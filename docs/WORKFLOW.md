@@ -9,6 +9,7 @@
 5. **Filtered out** tab: skim WhatsApp messages that had no keyword; **Move to Drafts** if one was real.
 6. **Sent to CRM** tab: "Open in CRM" to verify; remove from the list when done.
 7. **Reports** tab: how many leads reached the CRM this week/month, by salesman, brand and source. Export CSV for Excel.
+8. **Sent to CRM** tab, Books questions: where a card asks "Same customer as X in Books?", press **Yes** or **No**. Yes makes the lead's invoices show up as money the next night; No sends it looking for a different customer. Nothing is written back to Books either way.
 
 If something says "Zoho CRM is not connected" or a token error appears, see §6.
 
@@ -72,6 +73,7 @@ git push -u origin feature/whatsapp     # after approval
 Two Self Clients, because two different people own the data:
 - **CRM**: created at api-console.zoho.com while logged in as **Adil** (CRM admin). Scopes: `ZohoCRM.modules.leads.ALL,ZohoCRM.modules.attachments.CREATE,ZohoCRM.users.READ,ZohoCRM.settings.fields.READ,ZohoCRM.settings.layouts.READ`
 - **Mail**: created while logged in as **Tarun**. Scopes: `ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ`
+- **Books**: *the same Self Client as CRM*, just a second code with Books scopes. Scopes: `ZohoBooks.contacts.READ,ZohoBooks.invoices.READ,ZohoBooks.estimates.READ,ZohoBooks.creditnotes.READ,ZohoBooks.settings.READ` — all READ, deliberately. Leave Client ID and Secret **empty** in the Books box and the saved CRM ones are reused. The Zoho user generating the code must be able to see both Books organisations.
 
 Steps (first time or when adding a scope):
 1. App → Settings → the CRM or Mail box → Connect / Reconnect.
@@ -99,6 +101,16 @@ Keep-alive: Meta drops coexistence if the WhatsApp Business app on the phone isn
 
 Disconnect / rollback: Dualhook → disconnect, or on the phone WhatsApp Business → Settings → Business tools → Business Platform. The phone keeps working; the app simply receives nothing. Removing `WHATSAPP_WEBHOOK_KEY` from Vercel makes the route reject everything.
 
+## 6c. Zoho Books: first-time setup
+
+1. Supabase → SQL Editor → run the whole `supabase/schema.sql` (it adds `books_contacts`, `lead_docs` and the new `drafts` columns; safe to run again).
+2. Vercel → Environment Variables (Production): add `CRON_SECRET` (32+ random characters). **Redeploy** — Vercel only registers the cron from `vercel.json` on a deploy, and the route rejects a cron run without the secret.
+3. App → Settings → **Zoho Books (read only)** → Connect. Leave Client ID and Secret empty; paste only a fresh code generated with the five Books scopes from the same Self Client as CRM.
+4. Press **Sync now**. The first pass copies several thousand customers, so expect it to say "Still going" — that is fine, it carries on each night. Press it again a few times if you want it finished today.
+5. Check Vercel → Project → **Cron Jobs** lists `/api/books-sync` at `0 22 * * *` (22:00 UTC = 2am Dubai).
+
+Books is read only by design: the scopes are all `.READ` and `lib/books.js` only ever sends GET requests. If a change to Books is ever genuinely wanted, that is a new decision, not a tweak.
+
 ## 7. Deploy and environment
 
 - Vercel project is linked to the GitHub repo; every push to `main` deploys. Preview deploys for other branches.
@@ -124,6 +136,13 @@ Disconnect / rollback: Dualhook → disconnect, or on the phone WhatsApp Busines
 | Counter form: "Pick a category from the list" | CRM categories changed; the form reloads them on next PIN entry |
 | WhatsApp messages not arriving | Dualhook → delivery monitor (are posts leaving Meta?); Vercel → Logs filter `/api/whatsapp` (401 = `?key` in the registered URL doesn't match `WHATSAPP_WEBHOOK_KEY`, or `WHATSAPP_APP_SECRET` is set to the wrong secret); phone not opened for 14 days = coexistence dropped, reconnect |
 | WhatsApp: a staff reply or old chat became a lead | Should be impossible (`field !== 'messages'` skipped); report with the Vercel log line |
+| Books sync never finishes / "Running for the first time" for days | Normal for the first week: the TRN back-fill takes 250 customers a night. Press **Sync now** repeatedly to force a pass through |
+| Books: "Zoho Books is not connected yet" | Settings → Zoho Books → Connect, leaving ID and Secret empty (see §6) |
+| Books: `Zoho Books 401` in the sync problems | The Books code was generated without the Books scopes, or for a Zoho user who cannot see that org. Reconnect with all five scopes |
+| Books: `Zoho Books 429` | Too many calls a minute. The pacer should prevent it; if it keeps happening, lower `PER_MINUTE` in `lib/books.js` |
+| A lead shows no money after confirming Yes | The documents are pulled on the next run. Press **Sync now**, or check the date: a document outside `count_window_days` never counts |
+| A lead's money looks too low | The customer may exist in both Books orgs and only the Dubai one is counted; or invoices are dated after the 180-day window; or they are still drafts in Books |
+| The nightly run did not happen | Vercel → Project → Cron Jobs (needs `CRON_SECRET` set and a plan that allows crons). Logs: filter `/api/books-sync` |
 
 ## 9. Testing before a release
 
@@ -137,10 +156,13 @@ Minimum manual pass on the preview or live URL:
 7. Recall round-trip: push a fake test lead, **Recall to Drafts** → it is back in Drafts with no CRM link and the lead sits in Zoho's Recycle Bin; push again → new CRM lead with the documents re-attached. Then Delete it in the app.
 8. Reports: pick This month, then All time; the total and the by-month table change. Click a salesman row, the filter is applied and the lead list shrinks. Export CSV opens in Excel with the same number of rows as the total.
 9. WhatsApp (once connected): Mayur sends `/lead TEST …` → Mayur draft; a message with a keyword from another phone → WhatsApp draft; `hello` → Filtered out; a staff reply from the phone → nothing. Delete the test drafts.
+10. Books: Settings → Zoho Books shows **Connected**; press **Sync now** and the figures appear (customers copied, leads matched, documents pulled, 0 problems). In **Sent to CRM**, a lead with a real customer asks "Same customer as X in Books?" — press **Yes**, **Sync now** again, and the green money line appears with the revenue before VAT. Press **No** on another lead and check it is not suggested again on the next sync. **Nothing in Books should change** — check one of the invoices it read is untouched.
 
-## 10. Roadmap (as of October 2026)
+## 10. Roadmap (as of December 2026)
 
 1. **WhatsApp go-live** — Dualhook coexistence trial (see §6b). Decide by day 12 of the trial whether to keep paying $12/month; fallback is a free second SIM on Meta's Cloud API for Mayur only.
 2. Lockout on the counter PIN (same pattern as login).
-3. Scheduled fetch (Vercel Cron) so email leads arrive without pressing the button.
+3. Scheduled fetch (Vercel Cron) so email leads arrive without pressing the button — the cron plumbing now exists for the Books sync, so this is a small job.
 4. Rewrite `SETUP.md` fully once WhatsApp is live.
+5. **Money in Reports.** The Books figures currently only show on the lead card. Adding revenue per salesman/brand/period to the Reports tab is the obvious next step, and all the data is already in `lead_docs`.
+6. Books: count a customer who exists in **both** orgs across both, rather than only the Dubai one.

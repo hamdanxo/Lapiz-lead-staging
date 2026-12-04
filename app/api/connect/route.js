@@ -1,13 +1,13 @@
 import { requireUser, json } from '@/lib/auth';
-import { connect } from '@/lib/zoho';
+import { connect, KINDS } from '@/lib/zoho';
 
 export const dynamic = 'force-dynamic';
 
-// Body: { kind: 'crm' | 'mail', client_id, client_secret, code }
+// Body: { kind: 'crm' | 'mail' | 'books', client_id, client_secret, code }
 export async function POST(req) {
   const auth = await requireUser(); if (auth.error) return auth.error;
   const b = await req.json();
-  if (!['crm', 'mail'].includes(b.kind)) return json({ error: 'kind must be crm or mail' }, 400);
+  if (!KINDS.includes(b.kind)) return json({ error: `kind must be one of ${KINDS.join(', ')}` }, 400);
   if (!b.code) return json({ error: 'The generated code is needed' }, 400);
   try {
     // ID and secret may be left empty to reuse the saved ones (adding a permission later).

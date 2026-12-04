@@ -72,3 +72,71 @@ alter table draft_docs enable row level security;
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('lead-docs', 'lead-docs', false, 20971520)
 on conflict (id) do nothing;
+
+-- Update 2026-12-04: what a lead earned, read from Zoho Books (safe to run again)
+
+-- A copy of every customer in the two Books organisations, refreshed nightly. Nothing is
+-- ever written back to Books; this table is read-only as far as Zoho is concerned.
+create table if not exists books_contacts (
+  org text not null,                  -- 719219457 Dubai and Sharjah, 791250515 Abu Dhabi
+  contact_id text not null,
+  company_name text,
+  phones text[] not null default '{}',   -- as Books has them; matching uses the last 9 digits
+  emails text[] not null default '{}',
+  extra_phones text[] not null default '{}', -- from the contact persons, filled in later
+  extra_emails text[] not null default '{}',
+  trn text,                           -- only on the per-contact call, so filled in over time
+  salesperson text,                   -- the customer's owner in Books
+  books_status text,
+  vat_registered boolean not null default false,
+  last_modified text,
+  detailed_at timestamptz,            -- when the per-contact call was made; null = still to do
+  updated_at timestamptz not null default now(),
+  primary key (org, contact_id)
+);
+create index if not exists books_contacts_trn_idx on books_contacts (trn);
+create index if not exists books_contacts_todo_idx on books_contacts (detailed_at, vat_registered);
+alter table books_contacts enable row level security;
+
+-- Quotes, invoices and credit notes copied for a confirmed lead, from the lead date onwards.
+-- Money is always the amount before VAT. Profit is deliberately not stored.
+create table if not exists lead_docs (
+  id uuid primary key default gen_random_uuid(),
+  draft_id uuid not null references drafts(id) on delete cascade,
+  org text not null,
+  doc_type text not null check (doc_type in ('estimate','invoice','creditnote')),
+  doc_id text not null,
+  number text,
+  doc_date date,
+  status text,                        -- void and draft are skipped when counting
+  total_before_vat numeric(14,2) not null default 0,
+  salesperson text,                   -- who Books invoiced it under
+  line_items jsonb not null default '[]',  -- [{ name, quantity, rate }]
+  last_modified text,                 -- unchanged since last time = no need to read it again
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (draft_id, doc_type, doc_id)
+);
+create index if not exists lead_docs_draft_idx on lead_docs (draft_id);
+alter table lead_docs enable row level security;
+
+-- Which Books customer a pushed lead belongs to.
+alter table drafts add column if not exists books_contact_id text;
+alter table drafts add column if not exists books_org text;
+alter table drafts add column if not exists books_match_method text;   -- trn | phone | email | name
+alter table drafts add column if not exists books_match_status text;   -- suggested | confirmed | no_match
+alter table drafts add column if not exists books_match_name text;     -- the Books company name, for the card
+alter table drafts add column if not exists books_rejected text[] not null default '{}'; -- "org:id" a person said no to
+alter table drafts add column if not exists books_docs_at timestamptz;
+alter table drafts add column if not exists books_invoiced_under text;
+alter table drafts add column if not exists existing_customer boolean not null default false; -- hidden marker
+create index if not exists drafts_books_match_idx on drafts (status, books_match_status);
+
+do $$ begin
+  alter table drafts add constraint drafts_books_match_status_chk
+    check (books_match_status in ('suggested','confirmed','no_match'));
+exception when duplicate_object then null; end $$;
+
+-- How long after a lead a document still counts towards it.
+insert into settings (key, value) values ('count_window_days', '180')
+on conflict (key) do nothing;

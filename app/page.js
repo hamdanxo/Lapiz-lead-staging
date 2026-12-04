@@ -63,6 +63,7 @@ export default function Home() {
   const [notice, setNotice] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [docsBy, setDocsBy] = useState({});
+  const [money, setMoney] = useState({}); // what each sent lead has earned, counted on the server
   const [sort, setSort] = useState('new'); // newest or oldest first in the three lead lists
 
   const groupDocs = (docs) => {
@@ -78,6 +79,7 @@ export default function Home() {
     setDrafts(j.drafts || []);
     setCounts(j.counts || {});
     setDocsBy(groupDocs(j.docs));
+    setMoney(j.money || {});
   }, [tab, sort]);
 
   const loadMeta = useCallback(async (fresh = false) => {
@@ -276,21 +278,10 @@ export default function Home() {
                   <div className="row-end"><button className="btn" onClick={() => move([d.id], 'draft')}>Move to Drafts</button></div>
                 </div>
               ) : (
-                <div className={`card sent ${selected.has(d.id) ? 'picked' : ''}`} key={d.id}>
-                  <div className="card-head">
-                    <input type="checkbox" checked={selected.has(d.id)} onChange={() => toggle(d.id)} title="Select" />
-                    <span className={`pill ${d.source}`}>{d.source}</span>
-                    <strong>{d.company}</strong>
-                    <span className="muted">→ {d.salesman_name || 'salesman'} · {when(d.pushed_at)} by {d.pushed_by}</span>
-                    {d.crm_lead_id && <a className="link" href={CRM_LEAD_URL + d.crm_lead_id} target="_blank" rel="noreferrer">Open in CRM</a>}
-                  </div>
-                  {d.push_error && <div className="alert warn small">{d.push_error}</div>}
-                  <Docs d={d} docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice} sent />
-                  <div className="row-end">
-                    <button className="btn ghost" onClick={() => move([d.id], 'filtered', recallText(1, d.company))}>Recall to Filtered out</button>
-                    <button className="btn" onClick={() => move([d.id], 'draft', recallText(1, d.company))}>Recall to Drafts</button>
-                  </div>
-                </div>
+                <SentCard key={d.id} d={d} money={money[d.id]}
+                  selected={selected.has(d.id)} onToggle={() => toggle(d.id)}
+                  docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice}
+                  onRecall={(to) => move([d.id], to, recallText(1, d.company))} />
               )
             )}
           </section>
@@ -381,6 +372,71 @@ function DraftCard({ d, meta, salesmen, selected, onToggle, onLocal, onSave, onD
   );
 }
 
+const aed = (n) => `AED ${Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const METHOD = { trn: 'same TRN', phone: 'same phone', email: 'same email', name: 'a close name match' };
+
+// A lead already sent to CRM: its files, what it earned in Zoho Books, and the one question
+// a person has to answer — is this the same customer Books has?
+function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onRecall }) {
+  const [asking, setAsking] = useState(false);
+
+  async function answer(yes) {
+    setAsking(true);
+    try {
+      await api('/api/drafts', { method: 'PATCH', body: JSON.stringify({ id: d.id, action: 'books_match', yes }) });
+      onNotice({ bad: false, text: yes ? 'Matched. The invoices will be pulled in tonight, or press Sync now in Settings.' : 'Noted, not the same customer. It will look for a different one tonight.' });
+      onDocs();
+    } catch (e) { onNotice({ bad: true, text: e.message }); }
+    setAsking(false);
+  }
+
+  return (
+    <div className={`card sent ${selected ? 'picked' : ''}`}>
+      <div className="card-head">
+        <input type="checkbox" checked={selected} onChange={onToggle} title="Select" />
+        <span className={`pill ${d.source}`}>{d.source}</span>
+        <strong>{d.company}</strong>
+        <span className="muted">→ {d.salesman_name || 'salesman'} · {when(d.pushed_at)} by {d.pushed_by}</span>
+        {d.crm_lead_id && <a className="link" href={CRM_LEAD_URL + d.crm_lead_id} target="_blank" rel="noreferrer">Open in CRM</a>}
+      </div>
+      {d.push_error && <div className="alert warn small">{d.push_error}</div>}
+
+      {d.books_match_status === 'suggested' && d.books_match_name && (
+        <div className="alert warn small match">
+          <span>Same customer as <strong>{d.books_match_name}</strong> in Books? <span className="muted">({METHOD[d.books_match_method] || d.books_match_method})</span></span>
+          <span className="match-btns">
+            <button className="btn" disabled={asking} onClick={() => answer(true)}>Yes</button>
+            <button className="btn ghost" disabled={asking} onClick={() => answer(false)}>No</button>
+          </span>
+        </div>
+      )}
+
+      {d.books_match_status === 'confirmed' && (
+        <div className="earned">
+          <span className="label">In Books{d.books_match_name ? ` · ${d.books_match_name}` : ''}</span>
+          {money ? (
+            <div className="earned-row">
+              <span className="earned-n">{aed(money.revenue)}</span>
+              <span className="muted small">
+                before VAT · {money.invoices} invoice{money.invoices === 1 ? '' : 's'}
+                {money.creditNotes ? `, ${money.creditNotes} credit note${money.creditNotes === 1 ? '' : 's'} taken off` : ''}
+                {money.quotes ? ` · ${money.quotes} quote${money.quotes === 1 ? '' : 's'} worth ${aed(money.quoted)}` : ''}
+              </span>
+            </div>
+          ) : <span className="muted small">Nothing pulled yet. It runs tonight, or press Sync now in Settings.</span>}
+          {d.books_invoiced_under && <p className="muted small">Invoiced under {d.books_invoiced_under}. The lead still counts for {d.salesman_name || 'this salesman'}.</p>}
+        </div>
+      )}
+
+      <Docs d={d} docs={docs} onDocs={onDocs} onNotice={onNotice} sent />
+      <div className="row-end">
+        <button className="btn ghost" onClick={() => onRecall('filtered')}>Recall to Filtered out</button>
+        <button className="btn" onClick={() => onRecall('draft')}>Recall to Drafts</button>
+      </div>
+    </div>
+  );
+}
+
 function size(n) {
   if (!n) return '';
   return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
@@ -465,6 +521,7 @@ function Settings({ meta, salesmen, onClose }) {
   const [rot, setRot] = useState([]);
   const [kw, setKw] = useState('');
   const [mayur, setMayur] = useState('');
+  const [win, setWin] = useState('180');
   const [msg, setMsg] = useState(null);
 
   useEffect(() => {
@@ -473,6 +530,7 @@ function Settings({ meta, salesmen, onClose }) {
       setRot(j.rotation.ids || []);
       setKw((j.keywords || []).join(', '));
       setMayur((j.mayur_numbers || []).join(', '));
+      setWin(String(j.count_window_days ?? 180));
     }).catch((e) => setMsg({ bad: true, text: e.message }));
   }, []);
 
@@ -482,6 +540,7 @@ function Settings({ meta, salesmen, onClose }) {
         rotation_ids: rot,
         keywords: kw.split(',').map((x) => x.trim()).filter(Boolean),
         mayur_numbers: mayur.split(',').map((x) => x.trim()).filter(Boolean),
+        count_window_days: Number(win),
       }) });
       setMsg({ bad: false, text: 'Saved.' });
     } catch (e) { setMsg({ bad: true, text: e.message }); }
@@ -499,6 +558,9 @@ function Settings({ meta, salesmen, onClose }) {
         <ConnectBox kind="mail" title="Zoho Mail (Leads folder)" connected={meta.connected.mail}
           help="Use a Self Client created while logged in as tarun.s@lapizblue.com, because it reads that inbox."
           scopes="ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ" />
+        <ConnectBox kind="books" title="Zoho Books (read only)" connected={meta.connected.books} reuse
+          help="The same Self Client as Zoho CRM. Leave Client ID and Secret empty and the saved CRM ones are used; just generate a code with these scopes. The app only ever reads from Books."
+          scopes="ZohoBooks.contacts.READ,ZohoBooks.invoices.READ,ZohoBooks.estimates.READ,ZohoBooks.creditnotes.READ,ZohoBooks.settings.READ" />
 
         {!s ? <p className="muted">Loading…</p> : (
           <>
@@ -523,8 +585,16 @@ function Settings({ meta, salesmen, onClose }) {
             <p className="muted small">Messages from these numbers become a lead only when they contain /lead. Anything he sends in the next 10 minutes is added to that lead. His normal chat is never saved.</p>
             <input value={mayur} onChange={(e) => setMayur(e.target.value)} />
 
+            <h3>Counting window</h3>
+            <p className="muted small">An invoice, quote or credit note counts towards a lead only if it is dated within this many days of the day the lead came in. 180 days is six months.</p>
+            <label>Days
+              <input type="number" min="1" max="3650" value={win} onChange={(e) => setWin(e.target.value)} />
+            </label>
+
             {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
             <div className="row-end"><button className="btn primary" onClick={saveAll}>Save settings</button></div>
+
+            <BooksSync state={s.books_sync} />
           </>
         )}
       </div>
@@ -532,7 +602,60 @@ function Settings({ meta, salesmen, onClose }) {
   );
 }
 
-function ConnectBox({ kind, title, connected, help, scopes }) {
+const counted = (c) =>
+  `${c.contacts || 0} customers copied, ${c.matched || 0} leads matched, ${c.docs || 0} documents pulled, ${c.errors || 0} problems`;
+
+// "Sync now" plus when the nightly copy last finished and what it did. The run stops itself
+// after 50 seconds, so the button keeps calling until the pass is finished.
+function BooksSync({ state }) {
+  const [s, setS] = useState(state || null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+
+  async function syncNow() {
+    setBusy(true); setMsg(null);
+    try {
+      let r = null;
+      // Each call does one slice of work; ten rounds is plenty for a normal night.
+      for (let i = 0; i < 10; i++) {
+        r = await api('/api/books-sync', { method: 'POST', body: JSON.stringify({ restart: i === 0 }) });
+        setS(r);
+        if (r.done) break;
+      }
+      const c = (r && r.counts) || {};
+      setMsg({
+        bad: (c.errors || 0) > 0,
+        text: `${r && r.done ? 'Finished' : 'Still going, it will carry on tonight'}: ${counted(c)}.${(r && r.errors && r.errors.length) ? ' ' + r.errors.join(' | ') : ''}`,
+      });
+    } catch (e) { setMsg({ bad: true, text: e.message }); }
+    setBusy(false);
+  }
+
+  const done = s && s.last;
+  return (
+    <>
+      <h3>Zoho Books sync</h3>
+      <p className="muted small">
+        Runs by itself every night at 2am Dubai time: copies the customers from both organisations,
+        matches them to leads already sent to CRM, and pulls their quotes, invoices and credit notes.
+      </p>
+      <p className="muted small">
+        {done
+          ? `Last finished ${when(done.at)} — ${counted(done.counts || {})}.`
+          : s && s.stage && s.stage !== 'done'
+            ? `Running for the first time (${s.stage}). It carries on each night until it is done.`
+            : 'It has not run yet.'}
+        {s && s.stage && s.stage !== 'done' && done ? ` A new pass is part-way through (${s.stage}).` : ''}
+      </p>
+      {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
+      <div className="row-end">
+        <button className="btn" disabled={busy} onClick={syncNow}>{busy ? 'Syncing…' : 'Sync now'}</button>
+      </div>
+    </>
+  );
+}
+
+function ConnectBox({ kind, title, connected, help, scopes, reuse = false }) {
   const [open, setOpen] = useState(!connected);
   const [f, setF] = useState({ client_id: '', client_secret: '', code: '' });
   const [msg, setMsg] = useState(null);
@@ -561,8 +684,8 @@ function ConnectBox({ kind, title, connected, help, scopes }) {
           <p className="muted small">{help} In the API Console, Self Client &gt; Generate Code, paste these scopes, pick 10 minutes, then paste the code below right away.</p>
           <code className="scopes">{scopes}</code>
           {connected && <p className="muted small">Already connected: leave Client ID and Secret empty to keep the saved ones, and only paste the new code.</p>}
-          <label>Client ID<input value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value })} required={!connected} /></label>
-          <label>Client Secret<input type="password" value={f.client_secret} onChange={(e) => setF({ ...f, client_secret: e.target.value })} required={!connected} /></label>
+          <label>Client ID<input value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value })} required={!connected && !reuse} /></label>
+          <label>Client Secret<input type="password" value={f.client_secret} onChange={(e) => setF({ ...f, client_secret: e.target.value })} required={!connected && !reuse} /></label>
           <label>Generated code<input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} required /></label>
           {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
           <button className="btn primary" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
