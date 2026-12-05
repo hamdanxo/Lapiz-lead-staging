@@ -2,9 +2,9 @@ import { db } from '@/lib/db';
 import { requireUser, json } from '@/lib/auth';
 import { docsWithLinks } from '@/lib/docs';
 import { moveDraft } from '@/lib/drafts';
-import { answerMatch, windowDays } from '@/lib/books-sync';
+import { answerMatch, setStopped } from '@/lib/books-sync';
+import { moneyFor } from '@/lib/roi-data';
 import { leadMoney } from '@/lib/roi';
-import { dayKey } from '@/lib/reports';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,21 +29,11 @@ export async function GET(req) {
 }
 
 // What each lead on screen has earned so far, counted here so the browser never adds up money.
-// Only documents inside the counting window count; the rest are copied but ignored.
+// Each document counts once, for one lead, and not after a person stopped that lead.
 async function leadMoneyFor(drafts) {
-  const ids = drafts.filter((d) => d.books_match_status === 'confirmed').map((d) => d.id);
-  if (!ids.length) return {};
-  const days = await windowDays();
-  const { data, error } = await db().from('lead_docs')
-    .select('draft_id, doc_type, doc_date, status, total_before_vat').in('draft_id', ids);
-  if (error) throw new Error(error.message);
-  const by = {};
-  for (const row of data || []) (by[row.draft_id] = by[row.draft_id] || []).push(row);
+  const owned = await moneyFor(drafts);
   const out = {};
-  for (const d of drafts) {
-    if (!by[d.id]) continue;
-    out[d.id] = leadMoney(by[d.id], dayKey(d.created_at), days);
-  }
+  for (const d of drafts) if (owned[d.id]) out[d.id] = leadMoney(owned[d.id]);
   return out;
 }
 
@@ -54,11 +44,17 @@ async function leadMoneyFor(drafts) {
 //   { id, action: 'restore' }                    old name for move to draft
 //   { ids: [...], action: 'remove_sent' }        hide pushed leads from the list, CRM untouched
 //   { id, action: 'books_match', yes: true }     answer "same customer as X in Books?"
+//   { id, action: 'books_stop', stop: true }     stop (or restart) counting money for this lead
 export async function PATCH(req) {
   const auth = await requireUser(); if (auth.error) return auth.error;
   const body = await req.json();
 
   // Yes confirms the Books customer, No sends the lead back to be matched again tonight.
+  if (body.action === 'books_stop') {
+    const r = await setStopped(body.id, !!body.stop);
+    return r.ok ? json({ ok: true }) : json({ error: r.error }, 400);
+  }
+
   if (body.action === 'books_match') {
     const r = await answerMatch(body.id, !!body.yes);
     return r.ok ? json({ ok: true }) : json({ error: r.error }, 400);

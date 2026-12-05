@@ -7,6 +7,7 @@ const TABS = [
   { key: 'draft', label: 'Drafts', icon: 'inbox', title: 'New leads', sub: 'Click a lead to check it. Push it when it says Ready.' },
   { key: 'filtered', label: 'Not a lead', icon: 'filter', title: 'Not a lead', sub: 'Messages that are not leads.' },
   { key: 'pushed', label: 'Sent to CRM', icon: 'send', title: 'Sent to CRM', sub: 'Leads in Zoho CRM and what each one earned.' },
+  { key: 'roi', label: 'ROI', icon: 'money', title: 'Return on leads', sub: 'Money each salesman made from the leads we gave them.' },
   { key: 'reports', label: 'Reports', icon: 'chart', title: 'Reports', sub: 'Leads by period, salesman, brand and source.' },
 ];
 const SOURCES = ['Mayur', 'WhatsApp', 'Email', 'Counter'];
@@ -66,6 +67,7 @@ export default function Home() {
   const [money, setMoney] = useState({}); // what each sent lead has earned, counted on the server
   const [sort, setSort] = useState('new'); // newest or oldest first in the three lead lists
   const [source, setSource] = useState('all'); // filter chips above the list, on screen only
+  const [loaded, setLoaded] = useState(false); // so "All caught up" never shows while still loading
 
   const groupDocs = (docs) => {
     const by = {};
@@ -75,12 +77,13 @@ export default function Home() {
 
   // Leads, counts and their files come back in one request. Reports has its own route.
   const load = useCallback(async (t = tab) => {
-    if (t === 'reports') return;
+    if (t === 'reports' || t === 'roi') return;
     const j = await api(`/api/drafts?status=${t}&sort=${sort}`);
     setDrafts(j.drafts || []);
     setCounts(j.counts || {});
     setDocsBy(groupDocs(j.docs));
     setMoney(j.money || {});
+    setLoaded(true);
   }, [tab, sort]);
 
   const loadMeta = useCallback(async (fresh = false) => {
@@ -88,7 +91,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => { loadMeta(); }, [loadMeta]);
-  useEffect(() => { setSelected(new Set()); setSource('all'); load(tab).catch((e) => setNotice({ bad: true, text: e.message })); }, [tab, load]);
+  useEffect(() => { setSelected(new Set()); setSource('all'); setLoaded(false); load(tab).catch((e) => setNotice({ bad: true, text: e.message })); }, [tab, load]);
 
   const salesmen = useMemo(() => {
     const reps = meta.users.filter((u) => u.role === 'Sales Rep');
@@ -233,14 +236,16 @@ export default function Home() {
         )}
         {notice && <div className={`alert ${notice.bad ? 'bad' : 'good'}`}>{notice.text}<button className="x" onClick={() => setNotice(null)}>×</button></div>}
 
-        <div className={`content ${tab === 'reports' ? 'wide' : ''}`}>
+        <div className={`content ${tab === 'reports' || tab === 'roi' ? 'wide' : ''}`}>
           <section className="col-main">
             <div className="hero">
               <h1><span className="grad">{current.title}</span></h1>
               <p className="muted">{current.sub}</p>
             </div>
 
-            {tab === 'reports' ? (
+            {tab === 'roi' ? (
+              <Roi />
+            ) : tab === 'reports' ? (
               <Reports meta={meta} onNotice={setNotice} />
             ) : (
               <>
@@ -296,7 +301,8 @@ export default function Home() {
                 )}
 
                 <section className="list">
-                  {shown.length === 0 && <div className="empty">{tab === 'draft' ? 'No drafts waiting. Press Fetch leads to check for new ones.' : 'Nothing here.'}</div>}
+                  {!loaded && <div className="loading">Loading…</div>}
+                  {loaded && shown.length === 0 && <div className="empty">{tab === 'draft' ? 'No drafts waiting. Press Fetch leads to check for new ones.' : 'Nothing here.'}</div>}
                   {shown.map((d) =>
                     tab === 'draft' ? (
                       <DraftCard key={d.id} d={d} meta={meta} salesmen={salesmen}
@@ -324,7 +330,7 @@ export default function Home() {
             )}
           </section>
 
-          {tab !== 'reports' && (
+          {tab !== 'reports' && tab !== 'roi' && (
             <aside className="col-side">
               <SideSummary tab={tab} counts={counts} drafts={drafts} ready={ready.length} money={money} />
               <SideActivity drafts={drafts} tab={tab} />
@@ -349,6 +355,7 @@ function Icon({ name }) {
     logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></>,
     calendar: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
     sort: <><path d="M7 4v16M3 16l4 4 4-4" /><path d="M17 20V4M13 8l4-4 4 4" /></>,
+    money: <><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>,
   }[name];
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{p}</svg>;
 }
@@ -544,6 +551,17 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
 
   const [expanded, setExpanded] = useState(false);
 
+  async function stop(yes) {
+    if (yes && !confirm(`Stop counting money for ${d.company}? Invoices up to today still count. Anything Books invoices after today will not be added to this lead. You can start again later.`)) return;
+    setAsking(true);
+    try {
+      await api('/api/drafts', { method: 'PATCH', body: JSON.stringify({ id: d.id, action: 'books_stop', stop: yes }) });
+      onNotice({ bad: false, text: yes ? `Stopped counting ${d.company}.` : `Counting ${d.company} again.` });
+      onDocs();
+    } catch (e) { onNotice({ bad: true, text: e.message }); }
+    setAsking(false);
+  }
+
   return (
     <div className={`card lead sent ${selected ? 'picked' : ''} ${expanded ? 'open' : ''}`}>
       <div className="row" onClick={() => setExpanded(!expanded)}>
@@ -553,6 +571,7 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
           <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source} · → {d.salesman_name || 'salesman'}</div>
         </div>
         <div className="row-right">
+          {d.books_stopped_on && <span className="status">Stopped</span>}
           {d.books_match_status === 'confirmed' && money ? <span className="money">{aed(money.revenue)}</span>
             : d.books_match_status === 'suggested' ? <span className="status warn">Check match</span>
             : d.books_match_status === 'confirmed' ? <span className="status">Matched</span>
@@ -589,6 +608,11 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
                 </div>
               ) : <span className="muted small">Nothing pulled yet. It runs tonight, or press Sync now in Settings.</span>}
               {d.books_invoiced_under && <p className="muted small">Invoiced under {d.books_invoiced_under}. The lead still counts for {d.salesman_name || 'this salesman'}.</p>}
+              <div className="stop-row">
+                {d.books_stopped_on
+                  ? <><span className="muted small">Counting stopped on {dubaiDay(d.books_stopped_on + 'T08:00:00Z')}.</span><button className="link small" disabled={asking} onClick={() => stop(false)}>Start counting again</button></>
+                  : <><span className="muted small">Counting with no end date.</span><button className="link small danger-link" disabled={asking} onClick={() => stop(true)}>Stop counting</button></>}
+              </div>
             </div>
           )}
           <Docs d={d} docs={docs} onDocs={onDocs} onNotice={onNotice} sent />
@@ -687,7 +711,6 @@ function Settings({ meta, salesmen, onClose }) {
   const [rot, setRot] = useState([]);
   const [kw, setKw] = useState('');
   const [mayur, setMayur] = useState('');
-  const [win, setWin] = useState('180');
   const [msg, setMsg] = useState(null);
 
   useEffect(() => {
@@ -696,7 +719,6 @@ function Settings({ meta, salesmen, onClose }) {
       setRot(j.rotation.ids || []);
       setKw((j.keywords || []).join(', '));
       setMayur((j.mayur_numbers || []).join(', '));
-      setWin(String(j.count_window_days ?? 180));
     }).catch((e) => setMsg({ bad: true, text: e.message }));
   }, []);
 
@@ -706,7 +728,6 @@ function Settings({ meta, salesmen, onClose }) {
         rotation_ids: rot,
         keywords: kw.split(',').map((x) => x.trim()).filter(Boolean),
         mayur_numbers: mayur.split(',').map((x) => x.trim()).filter(Boolean),
-        count_window_days: Number(win),
       }) });
       setMsg({ bad: false, text: 'Saved.' });
     } catch (e) { setMsg({ bad: true, text: e.message }); }
@@ -751,11 +772,8 @@ function Settings({ meta, salesmen, onClose }) {
             <p className="muted small">Messages from these numbers become a lead only when they contain /lead. Anything he sends in the next 10 minutes is added to that lead. His normal chat is never saved.</p>
             <input value={mayur} onChange={(e) => setMayur(e.target.value)} />
 
-            <h3>Counting window</h3>
-            <p className="muted small">An invoice, quote or credit note counts towards a lead only if it is dated within this many days of the day the lead came in. 180 days is six months.</p>
-            <label>Days
-              <input type="number" min="1" max="3650" value={win} onChange={(e) => setWin(e.target.value)} />
-            </label>
+            <h3>How money is counted</h3>
+            <p className="muted small">Invoices minus credit notes, before VAT, from the day the lead came in, with no end date. To stop counting a customer, open the lead in Sent to CRM and press Stop counting.</p>
 
             {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
             <div className="row-end"><button className="btn primary" onClick={saveAll}>Save settings</button></div>
@@ -865,6 +883,207 @@ const pct = (n, max) => (n ? Math.max(2, Math.round((n / max) * 100)) : 0);
 
 // The Reports tab. It only counts leads already sent to CRM, by the day the lead came in.
 // All the counting happens in /api/reports; this picks the period and shows the numbers.
+// The ROI page: what each salesman's leads turned into in Zoho Books. All counting is done on
+// the server; this only draws it.
+function Roi() {
+  const [period, setPeriod] = useState('month');
+  const [month, setMonth] = useState(dubaiToday().slice(0, 7));
+  const [year, setYear] = useState(dubaiToday().slice(0, 4));
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [f, setF] = useState({ salesman: '', source: '' });
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState(null);
+
+  const query = useMemo(() => {
+    const p = new URLSearchParams({ period });
+    if (period === 'pick_month') p.set('month', month);
+    if (period === 'pick_year') p.set('year', year);
+    if (period === 'custom') { if (from) p.set('from', from); if (to) p.set('to', to); }
+    for (const k of ['salesman', 'source']) if (f[k]) p.set(k, f[k]);
+    return p.toString();
+  }, [period, month, year, from, to, f]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true); setErr(null);
+    api(`/api/roi?${query}`)
+      .then((j) => { if (alive) { setData(j); setLoading(false); } })
+      .catch((e) => { if (alive) { setErr(e.message); setLoading(false); } });
+    return () => { alive = false; };
+  }, [query]);
+
+  const years = useMemo(() => {
+    const y = Number(dubaiToday().slice(0, 4));
+    return Array.from({ length: 6 }, (_, i) => String(y - i));
+  }, []);
+
+  const r = data || {};
+  const t = r.totals || {};
+  const people = r.bySalesman || [];
+  const topMoney = Math.max(1, ...people.map((p) => Math.max(0, p.revenue)));
+  const months = r.byMonth || [];
+  const topMonth = Math.max(1, ...months.map((m) => Math.max(0, m.revenue)));
+  const brands = (r.byBrand || []).filter((b) => b.revenue);
+  const topBrand = Math.max(1, ...brands.map((b) => Math.max(0, b.revenue)));
+  const sources = (r.bySource || []).filter((b) => b.revenue);
+  const short = (n) => Number(n || 0).toLocaleString('en-AE', { maximumFractionDigits: 0 });
+
+  return (
+    <section className="report roi">
+      <div className="card">
+        <div className="chips">
+          {PERIODS.map((p) => (
+            <button type="button" key={p.key} className={`chip ${period === p.key ? 'on' : ''}`} onClick={() => setPeriod(p.key)}>{p.label}</button>
+          ))}
+        </div>
+        <div className="rrow">
+          {period === 'pick_month' && <label>Month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>}
+          {period === 'pick_year' && (
+            <label>Year<select value={year} onChange={(e) => setYear(e.target.value)}>{years.map((y) => <option key={y}>{y}</option>)}</select></label>
+          )}
+          {period === 'custom' && <>
+            <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+            <label>To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          </>}
+          <label>Salesman
+            <select value={f.salesman} onChange={(e) => setF({ ...f, salesman: e.target.value })}>
+              <option value="">All salesmen</option>
+              {(r.salesmen || []).map((n) => <option key={n}>{n}</option>)}
+            </select>
+          </label>
+          <label>Source
+            <select value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
+              <option value="">All sources</option>
+              {(r.sources || []).map((n) => <option key={n}>{n}</option>)}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      {err && <div className="alert bad">{err}</div>}
+      {loading && !data && <div className="loading">Loading…</div>}
+
+      {data && (
+        <>
+          <div className={`tiles ${loading ? 'dim' : ''}`}>
+            <div className="tile main">
+              <span className="tile-k">Money earned</span>
+              <span className="tile-v">{aed(t.revenue)}</span>
+              <span className="tile-s">before VAT · {t.invoices || 0} invoice{t.invoices === 1 ? '' : 's'} · {r.range && r.range.label}</span>
+            </div>
+            <div className="tile">
+              <span className="tile-k">Leads in</span>
+              <span className="tile-v">{t.leads || 0}</span>
+              <span className="tile-s">{t.matched || 0} found in Books</span>
+            </div>
+            <div className="tile">
+              <span className="tile-k">Bought</span>
+              <span className="tile-v">{t.conversion || 0}%</span>
+              <span className="tile-s">{t.buyers || 0} of {t.leads || 0} leads</span>
+            </div>
+            <div className="tile">
+              <span className="tile-k">Per lead</span>
+              <span className="tile-v">{aed(t.perLead)}</span>
+              <span className="tile-s">{aed(t.quoted)} still in quotes</span>
+            </div>
+          </div>
+
+          {t.waiting > 0 && (
+            <div className="alert warn">{t.waiting} lead{t.waiting === 1 ? ' is' : 's are'} waiting for a Yes or No in Sent to CRM. Their money is not counted until someone answers.</div>
+          )}
+
+          <div className="card">
+            <h3 className="rt-title">Salesman scorecard</h3>
+            <p className="muted small">Leads and Bought count leads that came in this period. Money counts invoices dated in this period, from any of their leads.</p>
+            {people.length === 0 ? <p className="muted">Nothing in this period.</p> : (
+              <div className="rt-wrap">
+                <table className="rt">
+                  <thead><tr><th>Salesman</th><th className="num">Leads</th><th className="num">Bought</th><th className="num">Money</th><th className="num">Per lead</th><th className="num">Quoted</th></tr></thead>
+                  <tbody>
+                    {people.map((p) => (
+                      <tr key={p.name} className="click" onClick={() => setF({ ...f, salesman: f.salesman === p.name ? '' : p.name })}>
+                        <td>{p.name}<div className="bar" style={{ width: `${pct(Math.max(0, p.revenue), topMoney)}%` }} /></td>
+                        <td className="num">{p.leads}</td>
+                        <td className="num">{p.buyers} <span className="muted small">({p.conversion}%)</span></td>
+                        <td className="num strong">{short(p.revenue)}</td>
+                        <td className="num">{short(p.perLead)}</td>
+                        <td className="num muted">{short(p.quoted)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="cards2">
+            <div className="card">
+              <h3 className="rt-title">Money by month</h3>
+              {months.length === 0 ? <p className="muted">Nothing in this period.</p> : (
+                <div className="mbars">
+                  {months.map((m) => (
+                    <div key={m.key} className="mbar" title={`${monthName(m.key)}: ${aed(m.revenue)}`}>
+                      <span className="mbar-v">{short(m.revenue)}</span>
+                      <div className="mbar-fill" style={{ height: `${Math.max(3, pct(Math.max(0, m.revenue), topMonth))}%` }} />
+                      <span className="mbar-k">{monthName(m.key)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="card">
+              <h3 className="rt-title">By brand</h3>
+              <p className="muted small">A lead with several brands shares its money equally between them.</p>
+              {brands.length === 0 ? <p className="muted">Nothing in this period.</p> : (
+                <ul className="hbars">
+                  {brands.map((b) => (
+                    <li key={b.name}><span>{b.name}</span><b>{short(b.revenue)}</b><div className="bar" style={{ width: `${pct(Math.max(0, b.revenue), topBrand)}%` }} /></li>
+                  ))}
+                </ul>
+              )}
+              {sources.length > 0 && <>
+                <h3 className="rt-title sub">By source</h3>
+                <ul className="hbars">
+                  {sources.map((b) => <li key={b.name}><span><span className={`sdot ${b.name}`} /> {b.name}</span><b>{short(b.revenue)}</b></li>)}
+                </ul>
+              </>}
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 className="rt-title">Top leads</h3>
+            {(r.topLeads || []).length === 0 ? <p className="muted">No lead earned money in this period yet.</p> : (
+              <div className="rt-wrap">
+                <table className="rt">
+                  <thead><tr><th>Company</th><th>Salesman</th><th>Came in</th><th className="num">Invoices</th><th className="num">Money</th></tr></thead>
+                  <tbody>
+                    {r.topLeads.map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.company}{l.stopped && <span className="status small-status">Stopped</span>}</td>
+                        <td className="nowrap">{l.salesman}</td>
+                        <td className="nowrap">{dubaiDay(l.leadDay + 'T08:00:00Z')}</td>
+                        <td className="num">{l.invoices}</td>
+                        <td className="num strong">{short(l.revenue)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+const monthName = (key) => {
+  const [y, m] = String(key).split('-');
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1] || '?'} ${String(y).slice(2)}`;
+};
+
 function Reports({ meta, onNotice }) {
   const [period, setPeriod] = useState('month');
   const [month, setMonth] = useState(dubaiToday().slice(0, 7));

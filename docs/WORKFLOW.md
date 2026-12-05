@@ -140,8 +140,8 @@ Books is read only by design: the scopes are all `.READ` and `lib/books.js` only
 | Books: "Zoho Books is not connected yet" | Settings → Zoho Books → Connect, leaving ID and Secret empty (see §6) |
 | Books: `Zoho Books 401` in the sync problems | The Books code was generated without the Books scopes, or for a Zoho user who cannot see that org. Reconnect with all five scopes |
 | Books: `Zoho Books 429` | Too many calls a minute. The pacer should prevent it; if it keeps happening, lower `PER_MINUTE` in `lib/books.js` |
-| A lead shows no money after confirming Yes | The documents are pulled on the next run. Press **Sync now**, or check the date: a document outside `count_window_days` never counts |
-| A lead's money looks too low | The customer may exist in both Books orgs and only the Dubai one is counted; or invoices are dated after the 180-day window; or they are still drafts in Books |
+| A lead shows no money after confirming Yes | The documents are pulled on the next run. Press **Sync now**, or check the date: nothing dated before the lead came in, or after a Stop counting day, counts |
+| A lead's money looks too low | The customer may exist in both Books orgs and only the Dubai one is counted; or someone pressed Stop counting; or another lead of the same customer is newer and took the invoice; or they are still drafts in Books |
 | The nightly run did not happen | Vercel → Project → Cron Jobs (needs `CRON_SECRET` set and a plan that allows crons). Logs: filter `/api/books-sync` |
 
 ## 9. Testing before a release

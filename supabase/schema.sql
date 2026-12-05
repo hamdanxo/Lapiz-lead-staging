@@ -140,3 +140,7 @@ exception when duplicate_object then null; end $$;
 -- How long after a lead a document still counts towards it.
 insert into settings (key, value) values ('count_window_days', '180')
 on conflict (key) do nothing;
+
+-- Update 2026-12-05: money counts for ever until a person presses Stop counting on a lead.
+-- The stop day is inclusive: documents dated up to and including it still count.
+alter table drafts add column if not exists books_stopped_on date;

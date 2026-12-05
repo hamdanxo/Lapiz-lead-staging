@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   trnKey, emailKey, nameKey, phone9, buildIndex, matchLead,
-  addDays, inWindow, countableDocs, revenue, leadMoney, invoicedUnder, docCounts, MAIN_ORG,
+  addDays, inWindow, countableDocs, revenue, leadMoney, invoicedUnder, docCounts, MAIN_ORG, assignDocs,
 } from '../lib/roi.js';
 
 const DUBAI = '719219457';
@@ -144,19 +144,17 @@ test('days are added as plain calendar days', () => {
   assert.equal(addDays('2026-10-13', 0), '2026-10-13');
 });
 
-test('a document counts from the lead day up to the window, both ends included', () => {
+test('a document counts from the lead day for ever, until a stop day if there is one', () => {
   const lead = '2026-06-01';
-  assert.ok(inWindow('2026-06-01', lead, 180)); // the lead day itself
-  assert.ok(inWindow('2026-09-15', lead, 180));
-  assert.ok(inWindow('2026-11-28', lead, 180)); // the last day in
-  assert.ok(!inWindow('2026-11-29', lead, 180)); // one day late
-  assert.ok(!inWindow('2026-05-31', lead, 180)); // the day before the lead
-  // a shorter window shuts the door sooner
-  assert.ok(inWindow('2026-06-30', lead, 30));
-  assert.ok(!inWindow('2026-07-02', lead, 30));
+  assert.ok(inWindow('2026-06-01', lead)); // the lead day itself
+  assert.ok(inWindow('2029-11-28', lead)); // years later still counts
+  assert.ok(!inWindow('2026-05-31', lead)); // the day before the lead
+  // a person pressed Stop counting on 30 June: that day counts, the next does not
+  assert.ok(inWindow('2026-06-30', lead, '2026-06-30'));
+  assert.ok(!inWindow('2026-07-01', lead, '2026-06-30'));
   // rubbish in, false out, never a crash
-  assert.ok(!inWindow('', lead, 180));
-  assert.ok(!inWindow('2026-06-02', '', 180));
+  assert.ok(!inWindow('', lead));
+  assert.ok(!inWindow('2026-06-02', ''));
 });
 
 test('void and draft documents are not money', () => {
@@ -175,23 +173,23 @@ const docs = [
   { doc_type: 'creditnote', doc_date: '2026-08-20', status: 'open', total_before_vat: 1500 },
   { doc_type: 'invoice', doc_date: '2026-09-01', status: 'draft', total_before_vat: 9999 }, // not issued
   { doc_type: 'invoice', doc_date: '2026-09-02', status: 'void', total_before_vat: 8888 }, // cancelled
-  { doc_type: 'invoice', doc_date: '2027-01-15', status: 'paid', total_before_vat: 7000 }, // after the window
+  { doc_type: 'invoice', doc_date: '2027-01-15', status: 'paid', total_before_vat: 7000 }, // months later
   { doc_type: 'estimate', doc_date: '2026-06-05', status: 'sent', total_before_vat: 20000 },
 ];
 
 test('revenue before VAT is invoices minus credit notes, and nothing else', () => {
-  const counted = countableDocs(docs, '2026-06-01', 180);
+  const counted = countableDocs(docs, '2026-06-01', '2026-12-31');
   assert.equal(counted.length, 4); // two invoices, one credit note, one quote
   assert.equal(revenue(counted), 13500); // 10000 + 5000 - 1500; the quote is not money
 });
 
 test('what the lead card shows', () => {
-  const m = leadMoney(docs, '2026-06-01', 180);
-  assert.deepEqual(m, { revenue: 13500, invoices: 2, creditNotes: 1, quotes: 1, quoted: 20000 });
-  // a wider window lets the January invoice in
-  assert.equal(leadMoney(docs, '2026-06-01', 365).revenue, 20500);
+  // no stop: the January invoice counts too
+  assert.deepEqual(leadMoney(countableDocs(docs, '2026-06-01')), { revenue: 20500, invoices: 3, creditNotes: 1, quotes: 1, quoted: 20000 });
+  // stopped at the end of 2026: January is left out
+  assert.equal(leadMoney(countableDocs(docs, '2026-06-01', '2026-12-31')).revenue, 13500);
   // a lead with nothing against it
-  assert.deepEqual(leadMoney([], '2026-06-01', 180), { revenue: 0, invoices: 0, creditNotes: 0, quotes: 0, quoted: 0 });
+  assert.deepEqual(leadMoney([]), { revenue: 0, invoices: 0, creditNotes: 0, quotes: 0, quoted: 0 });
 });
 
 test('credit notes can push a lead below zero rather than being ignored', () => {
@@ -199,14 +197,14 @@ test('credit notes can push a lead below zero rather than being ignored', () => 
     { doc_type: 'invoice', doc_date: '2026-06-10', status: 'paid', total_before_vat: 1000 },
     { doc_type: 'creditnote', doc_date: '2026-06-20', status: 'closed', total_before_vat: 1200 },
   ];
-  assert.equal(leadMoney(refunded, '2026-06-01', 180).revenue, -200);
+  assert.equal(leadMoney(countableDocs(refunded, '2026-06-01')).revenue, -200);
 });
 
 test('existing customers count fully: nothing is split or scaled', () => {
   // the same documents, whether or not the customer had bought before
-  const m = leadMoney(docs, '2026-06-01', 180);
-  assert.equal(m.revenue, 13500);
-  assert.equal(revenue(countableDocs(docs, '2026-06-01', 180)), m.revenue);
+  const m = leadMoney(countableDocs(docs, '2026-06-01'));
+  assert.equal(m.revenue, 20500);
+  assert.equal(revenue(countableDocs(docs, '2026-06-01')), m.revenue);
 });
 
 // ---------- who it was invoiced under ----------
@@ -223,4 +221,78 @@ test('a different salesperson in Books is reported, not obeyed', () => {
   // spacing and punctuation in a name do not count as a different person
   assert.equal(invoicedUnder([{ doc_type: 'invoice', status: 'paid', salesperson: 'abeera  ch' }], 'Abeera CH'), null);
   assert.equal(invoicedUnder([], 'Abeera CH'), null);
+});
+
+// ---------- one invoice, one lead ----------
+
+test('the same customer twice: each invoice goes to the newest lead before it, once', () => {
+  const key = `${DUBAI}:77`;
+  const leads = [
+    { id: 'old', key, leadDay: '2026-03-01', stopDay: null },
+    { id: 'new', key, leadDay: '2026-09-01', stopDay: null },
+  ];
+  // both leads carry a copy of every document, as the sync stores them
+  const one = (draft_id, doc_id, doc_date, total) => ({ draft_id, doc_id, doc_type: 'invoice', doc_date, status: 'paid', total_before_vat: total });
+  const rows = [];
+  for (const id of ['old', 'new']) {
+    rows.push(one(id, 'A', '2026-05-10', 1000)); // between the two leads
+    rows.push(one(id, 'B', '2026-10-01', 4000)); // after the second lead
+  }
+  const got = assignDocs(leads, rows);
+  assert.deepEqual(got.old.map((d) => d.doc_id), ['A']);
+  assert.deepEqual(got.new.map((d) => d.doc_id), ['B']);
+});
+
+test('a stopped lead keeps what it had but gets nothing after the stop', () => {
+  const key = `${DUBAI}:9`;
+  const leads = [{ id: 'x', key, leadDay: '2026-01-01', stopDay: '2026-06-30' }];
+  const rows = [
+    { draft_id: 'x', doc_id: '1', doc_type: 'invoice', doc_date: '2026-03-01', status: 'paid', total_before_vat: 500 },
+    { draft_id: 'x', doc_id: '2', doc_type: 'invoice', doc_date: '2026-08-01', status: 'paid', total_before_vat: 900 },
+  ];
+  assert.deepEqual(assignDocs(leads, rows).x.map((d) => d.doc_id), ['1']);
+});
+
+// ---------- the ROI page ----------
+
+import { roiSummary } from '../lib/roi.js';
+
+test('ROI: money by invoice date, leads by lead date, brands split so totals agree', () => {
+  const leads = [
+    { id: 'a', company: 'A', salesman: 'Gulam Kaleem', source: 'Email', products: ['Mapei', 'Weber'], leadDay: '2026-11-03', matched: true },
+    { id: 'b', company: 'B', salesman: 'Gulam Kaleem', source: 'Counter', products: [], leadDay: '2026-11-10', matched: false, waiting: true },
+    { id: 'c', company: 'C', salesman: 'Rafi', source: 'Email', products: ['Dulux'], leadDay: '2026-10-01', matched: true },
+  ];
+  const inv = (doc_date, v, t = 'invoice') => ({ doc_type: t, doc_date, status: 'paid', total_before_vat: v });
+  const owned = {
+    a: [inv('2026-11-05', 1000), inv('2026-11-20', 200, 'creditnote'), inv('2026-11-04', 5000, 'estimate')],
+    c: [inv('2026-10-15', 3000), inv('2026-11-02', 700)], // came in October, bought in October and November
+  };
+  const r = roiSummary(leads, owned, { fromDay: '2026-11-01', toDay: '2026-12-01' });
+
+  assert.equal(r.totals.revenue, 1500); // 1000 - 200 + 700: only November invoices
+  assert.equal(r.totals.quoted, 5000);
+  assert.equal(r.totals.leads, 2); // a and b came in November; c did not
+  assert.equal(r.totals.buyers, 1); // a bought
+  assert.equal(r.totals.conversion, 50);
+  assert.equal(r.totals.waiting, 1);
+
+  const gulam = r.bySalesman.find((p) => p.name === 'Gulam Kaleem');
+  assert.equal(gulam.revenue, 800);
+  assert.equal(gulam.leads, 2);
+  const rafi = r.bySalesman.find((p) => p.name === 'Rafi');
+  assert.equal(rafi.revenue, 700); // his old lead still earns this month
+  assert.equal(rafi.leads, 0);
+
+  assert.equal(r.byBrand.reduce((t, b) => t + b.revenue, 0), r.totals.revenue);
+  assert.deepEqual(r.byBrand.find((b) => b.name === 'Mapei'), { name: 'Mapei', revenue: 400 });
+  assert.deepEqual(r.byMonth, [{ key: '2026-11', revenue: 1500 }]);
+  assert.equal(r.topLeads[0].company, 'A');
+});
+
+test('ROI: All time has no limits', () => {
+  const leads = [{ id: 'x', salesman: 'S', source: 'Email', products: [], leadDay: '2025-01-01', matched: true }];
+  const r = roiSummary(leads, { x: [{ doc_type: 'invoice', doc_date: '2026-06-01', status: 'paid', total_before_vat: 50 }] }, {});
+  assert.equal(r.totals.revenue, 50);
+  assert.equal(r.totals.leads, 1);
 });

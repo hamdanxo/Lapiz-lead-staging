@@ -50,7 +50,8 @@ lib/
   docs.js      storage paths, extractText (PDF/txt), storeDoc, registerUpload, saveEmailDocs, trnFromDocs, pushDocsToCrm, docsWithLinks
   whatsapp.js  webhookAuthorized() (signature or URL key, fail closed), messageText(). Unit-tested.
   reports.js   pure period maths in Dubai time (periodRange, monthsInRange, monthKey, dayKey), summarise(), toCsv(). Unit-tested.
-  roi.js       pure money logic: the two org ids, matching keys (trnKey/phone9/emailKey/nameKey), buildIndex + matchLead, the counting window (addDays/inWindow/countableDocs), revenue(), leadMoney(), invoicedUnder(). Unit-tested.
+  roi.js       pure money logic: the two org ids, matching keys (trnKey/phone9/emailKey/nameKey), buildIndex + matchLead, what counts (inWindow/countableDocs: from the lead day, no end unless the lead is stopped), assignDocs() (each document counts once, for the newest lead of that customer on or before its date), revenue(), leadMoney(), invoicedUnder(), roiSummary() for the ROI page. Unit-tested.
+  roi-data.js  reads confirmed leads and their lead_docs and runs assignDocs; used by the lead cards (moneyFor) and /api/roi (allMoney).
   books.js     Zoho Books reads only, with a per-org pacer (90 calls/minute): contactsPage, contactDetail, docList, docDetail, hadInvoiceBefore
   books-sync.js the nightly job: four stages (contacts → match → docs → trn) with a time budget and a saved cursor; answerMatch() for the Yes/No on the card
   supabase-browser.js  anon client, used only for uploadToSignedUrl
@@ -81,7 +82,7 @@ One row per lead. Key columns:
 | `keywords` | `["need", …]` |
 | `mayur_numbers` | `["9715…"]` digits only |
 | `zoho_crm`, `zoho_mail`, `zoho_books` | `{ client_id, client_secret, refresh_token, access_token, expires_at, account_id?, folder_id?, sent_folder_id? }` |
-| `count_window_days` | `180` — how many days after a lead a document still counts towards it |
+| `books_docs_since` | when the last "what changed in Books" check started; the next pass asks from there |
 | `books_sync` | the nightly job's cursor and figures: `{ stage, org_i, page, started_at, counts, errors, last: { at, counts, errors } }`. `last` is the finished pass (what Settings shows); the rest is the pass still running. |
 | `crm_cache` | `{ at, users, customerCategories, products }` 15-min cache |
 | `login_fail:<ip>` | `{ n, at }` lockout counter |
@@ -137,7 +138,7 @@ A Vercel function is capped at 60 s, so `runBooksSync()` works to a **50-second 
 
 1. **contacts** — `GET /contacts?contact_type=customer` in pages of 200 for each org, upserted into `books_contacts`.
 2. **match** — every pushed lead with no match, or `no_match` from last time, is matched by `matchLead()`: **TRN, then phone, then email, then a close company name**. A hit is stored as `suggested`; nothing found is `no_match` and is retried the next night. A `books_rejected` entry is skipped.
-3. **docs** — for each `confirmed` lead, estimates, invoices and credit notes dated from the lead day onwards (`date_start`), then `GET /{type}/{id}` for the amount before VAT and the line items. A document whose `last_modified_time` has not changed is **not** read again. `hadInvoiceBefore()` sets `existing_customer`. Leads already refreshed in this pass are excluded, and a lead whose window has closed and has been read since is skipped, so the stage always runs out of work.
+3. **docs** — part one: a lead just confirmed (`books_docs_at` empty) gets its whole history copied once: estimates, invoices and credit notes dated from the lead day (`date_start`), then `GET /{type}/{id}` for the amount before VAT and the lines; `hadInvoiceBefore()` sets `existing_customer`. Part two: for each org and document type, ONE list call with `last_modified_time` since `books_docs_since` (paged), and only rows whose customer is a confirmed lead's are read in detail and saved. So the nightly cost is a few calls per org however many leads exist. Money counts with no end date, which is why this matters.
 4. **trn** — 250 per-contact calls, VAT-registered first, filling `trn` and `salesperson`.
 
 One pass ends at stage `done` and is recorded as `last`; the next night starts a fresh pass. If a pass does not finish inside the budget it simply carries on the next night, and "Sync now" calls the route up to ten times in a row to push a pass through immediately.
@@ -147,7 +148,7 @@ One pass ends at stage `done` and is recorded as `last`; the next night starts a
 **Counting rules** (`lib/roi.js`, pure and tested):
 - Money is **revenue before VAT: invoices minus credit notes.** Quotes are shown separately and never added in. No profit.
 - `void` and `draft` documents are skipped. Lapiz invoices commonly sit in status `approved`, so the test is a deny-list, not an allow-list.
-- A document counts only if dated between the lead day and `count_window_days` (default 180) after it, both ends included. The lead day comes from `dayKey(created_at)` in Dubai time; Books dates are plain calendar days in the same timezone, so they are compared as days and never turned into instants.
+- A document counts from the lead day with no end date. A person can press **Stop counting** on a lead (`drafts.books_stopped_on`, inclusive); later documents then do not count. If one customer came in as several leads, each document counts once, for the newest of those leads dated on or before it. The lead day comes from `dayKey(created_at)` in Dubai time; Books dates are plain calendar days in the same timezone, so they are compared as days and never turned into instants.
 - The credit always belongs to the **lead's** salesman. If Books invoiced it under somebody else, the card says "Invoiced under X" and the money does not move.
 - Existing customers count **fully**: nothing is split or scaled.
 - The same customer often exists in both orgs. Candidates sharing a normalised name are treated as one customer and the Dubai org is picked; two genuinely different companies behind one phone number are left for a person (that signal is skipped and the next one is tried).

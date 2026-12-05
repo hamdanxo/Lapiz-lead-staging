@@ -93,7 +93,8 @@ A match the app found is only a **suggestion**. The lead card in **Sent to CRM**
 - **Revenue before VAT: invoices minus credit notes.** Nothing else. There is deliberately **no profit figure**, even though Books returns one.
 - **Quotes are not money.** They are shown separately ("3 quotes worth AED 20,000") and never added to the revenue.
 - **Draft and cancelled (void) documents are ignored.**
-- **The counting window.** A document only counts if it is dated between the day the lead came in and **180 days** later (both days included). That is `count_window_days` in Settings and can be changed.
+- **No end date.** A document counts from the day the lead came in, for ever, until someone opens the lead in Sent to CRM and presses **Stop counting** (that day still counts). **Start counting again** undoes it. If the same customer came in as two leads, each invoice counts once, for the newer lead dated on or before it.
+- **The ROI page** shows, for a period: money earned (by invoice date), leads in and how many bought (by the day the lead came in), money per lead, a salesman scorecard, money by month, by brand (a lead's money split equally between its brands) and by source, and the top leads.
 - **The credit always goes to the lead's salesman.** If Books invoiced the work under a different salesperson, the card says "Invoiced under X. The lead still counts for *the lead's salesman*." The money does not move.
 - **Existing customers count fully.** If the customer had already bought from Lapiz before the lead arrived, the lead is marked internally as an existing customer, but its revenue is **not** split, shared or reduced. The marker is hidden; it is only there in case the rule changes later.
 
@@ -130,7 +131,7 @@ Pushing is never a "move": it always goes through Push to CRM, which checks the 
 - Round-robin salesmen.
 - WhatsApp keywords.
 - Mayur's WhatsApp numbers.
-- Counting window (`count_window_days`, default 180).
+- Stop counting per lead (no global window).
 - **Sync now** for the Books copy, with when it last finished and what it did (customers copied, leads matched, documents pulled, problems).
 
 ## Business rules worth remembering
