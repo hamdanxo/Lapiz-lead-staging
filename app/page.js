@@ -4,10 +4,10 @@ import { supabaseBrowser } from '@/lib/supabase-browser';
 
 const CRM_LEAD_URL = 'https://crm.zoho.com/crm/org719219149/tab/Leads/';
 const TABS = [
-  { key: 'draft', label: 'Drafts', icon: 'inbox', title: 'Check, then send', sub: 'New leads wait here. Fill the red fields, then push them to Zoho CRM.' },
-  { key: 'filtered', label: 'Filtered out', icon: 'filter', title: 'Filtered out', sub: 'Messages that did not look like leads. Move any real one back to Drafts.' },
-  { key: 'pushed', label: 'Sent to CRM', icon: 'send', title: 'Sent to CRM', sub: 'Leads already in Zoho CRM, and what each one earned in Zoho Books.' },
-  { key: 'reports', label: 'Reports', icon: 'chart', title: 'Reports', sub: 'Count leads by week, month or year, by salesman, brand and source.' },
+  { key: 'draft', label: 'Drafts', icon: 'inbox', title: 'New leads', sub: 'Click a lead to check it. Push it when it says Ready.' },
+  { key: 'filtered', label: 'Not a lead', icon: 'filter', title: 'Not a lead', sub: 'Messages that are not leads.' },
+  { key: 'pushed', label: 'Sent to CRM', icon: 'send', title: 'Sent to CRM', sub: 'Leads in Zoho CRM and what each one earned.' },
+  { key: 'reports', label: 'Reports', icon: 'chart', title: 'Reports', sub: 'Leads by period, salesman, brand and source.' },
 ];
 const SOURCES = ['Mayur', 'WhatsApp', 'Email', 'Counter'];
 const PERIODS = [
@@ -140,7 +140,7 @@ export default function Home() {
       const ok = results.filter((r) => r.ok).length;
       const bad = results.filter((r) => !r.ok);
       await load();
-      const where = to === 'draft' ? 'Drafts' : 'Filtered out';
+      const where = to === 'draft' ? 'Drafts' : 'Not a lead';
       setNotice({
         bad: bad.length > 0,
         text: `${ok} moved to ${where}.${bad.length ? ` ${bad.length} not moved: ${bad.map((b) => b.error).join(' | ')}` : ''}`,
@@ -252,6 +252,9 @@ export default function Home() {
                         <span className={`fdot ${s}`} />{s} {drafts.filter((d) => d.source === s).length}
                       </button>
                     ))}
+                    {tab === 'draft' && ready.length > 0 && !selected.size && (
+                      <button className="fchip icon" onClick={() => setSelected(new Set(ready.map((d) => d.id)))}>Select ready ({ready.length})</button>
+                    )}
                     <button className="fchip icon" title="Change the order" onClick={() => setSort(sort === 'new' ? 'old' : 'new')}>
                       <Icon name="sort" /> {sort === 'new' ? 'Newest' : 'Oldest'}
                     </button>
@@ -259,7 +262,7 @@ export default function Home() {
                   <button className="btn primary glow" onClick={fetchLeads} disabled={!!busy}>{busy === 'fetch' ? 'Fetching…' : 'Fetch leads'}</button>
                 </div>
 
-                {tab === 'draft' && drafts.length > 0 && (
+                {tab === 'draft' && selected.size > 0 && (
                   <div className="bulk">
                     <label className="check">
                       <input type="checkbox"
@@ -273,7 +276,7 @@ export default function Home() {
                   </div>
                 )}
 
-                {tab === 'pushed' && drafts.length > 0 && (
+                {tab === 'pushed' && selected.size > 0 && (
                   <div className="bulk">
                     <label className="check">
                       <input type="checkbox"
@@ -324,7 +327,6 @@ export default function Home() {
           {tab !== 'reports' && (
             <aside className="col-side">
               <SideSummary tab={tab} counts={counts} drafts={drafts} ready={ready.length} money={money} />
-              <SideConnections connected={meta.connected} onOpen={() => setShowSettings(true)} />
               <SideActivity drafts={drafts} tab={tab} />
             </aside>
           )}
@@ -385,20 +387,6 @@ function SideSummary({ tab, counts, drafts, ready, money }) {
   );
 }
 
-function SideConnections({ connected, onOpen }) {
-  const items = [['crm', 'Zoho CRM'], ['mail', 'Zoho Mail'], ['books', 'Zoho Books']];
-  return (
-    <div className="widget">
-      <div className="w-head"><span>Connections</span><button className="link small" onClick={onOpen}>Settings</button></div>
-      <ul className="w-conn">
-        {items.map(([k, label]) => (
-          <li key={k}><span className={`cdot ${connected[k] ? 'ok' : connected[k] === false ? 'bad' : ''}`} />{label}<span className="muted small">{connected[k] ? 'Connected' : connected[k] === false ? 'Not connected' : '…'}</span></li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 // Leads on this tab per day for the last 7 days, as small bars.
 function SideActivity({ drafts, tab }) {
   const days = [];
@@ -430,7 +418,8 @@ function SideActivity({ drafts, tab }) {
 }
 
 function DraftCard({ d, meta, salesmen, selected, onToggle, onLocal, onSave, onDelete, onFilter, onPush, busy, docs, onDocs, onNotice }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false); // the original message
+  const [expanded, setExpanded] = useState(false); // the full form; closed rows keep the list short
   const gaps = missing(d);
   const text = (k, label, props = {}) => (
     <label className={gaps.includes(k) ? 'need' : ''}>{label}
@@ -443,68 +432,94 @@ function DraftCard({ d, meta, salesmen, selected, onToggle, onLocal, onSave, onD
   };
   const userName = (id) => (salesmen.find((u) => u.id === id) || {}).name || null;
 
+  const fieldName = { company: 'company', salesman_id: 'salesman', customer_category: 'category', products: 'products' };
+  const who = [d.contact_name, d.phone || d.email || (d.sender && d.source !== 'Counter' ? d.sender : null)].filter(Boolean).join(' · ');
+
   return (
-    <div className={`card ${selected ? 'picked' : ''}`}>
-      <div className="card-head">
-        <input type="checkbox" checked={selected} disabled={gaps.length > 0} onChange={onToggle} title={gaps.length ? 'Fill the red fields first' : 'Select'} />
-        <select className={`pill ${d.source}`} value={d.source} onChange={(e) => onSave({ source: e.target.value })}>
-          {['Mayur', 'WhatsApp', 'Email', 'Counter'].map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <span className="muted">{d.sender && d.source !== 'Counter' ? `${d.source === 'Email' ? '' : '+'}${d.sender} · ` : ''}{when(d.created_at)}</span>
-        {!d.parsed && d.raw_text && <span className="tag">AI pending</span>}
-        <strong className="card-title">{d.company || 'New lead, company not filled yet'}</strong>
-      </div>
-      {d.dup_warning && <div className="alert warn small">{d.dup_warning}</div>}
-      {d.push_error && <div className="alert bad small">{d.push_error}</div>}
-
-      <div className="grid">
-        {text('company', 'Company *')}
-        <label className={gaps.includes('salesman_id') ? 'need' : ''}>Salesman *
-          <select value={d.salesman_id || ''} onChange={(e) => onSave({ salesman_id: e.target.value || null, salesman_name: userName(e.target.value) })}>
-            <option value="">Pick a salesman</option>
-            {salesmen.map((u) => <option key={u.id} value={u.id}>{u.name}{u.role && u.role !== 'Sales Rep' ? ` (${u.role})` : ''}</option>)}
-          </select>
-        </label>
-        {text('approx_qty', 'Approx quantity')}
-        <label className={gaps.includes('customer_category') ? 'need' : ''}>Customer category *
-          <select value={d.customer_category || ''} onChange={(e) => onSave({ customer_category: e.target.value || null })}>
-            <option value="">Pick a category</option>
-            {meta.customerCategories.map((c) => <option key={c}>{c}</option>)}
-          </select>
-        </label>
-        {text('contact_name', 'Contact person')}
-        {text('phone', 'Phone')}
-        {text('email', 'Email', { type: 'email' })}
-        {text('trn', 'TRN', { inputMode: 'numeric', maxLength: 15 })}
-        {text('notes', 'Notes / potential')}
-      </div>
-
-      <div className={`products ${gaps.includes('products') ? 'need' : ''}`}>
-        <span className="label">Products *</span>
-        <div className="chips">
-          {meta.products.map((p) => (
-            <button type="button" key={p} className={`chip ${(d.products || []).includes(p) ? 'on' : ''}`} onClick={() => toggleProduct(p)}>{p}</button>
-          ))}
-          {!meta.products.length && <span className="muted">Connect Zoho CRM to load products</span>}
+    <div className={`card lead ${selected ? 'picked' : ''} ${expanded ? 'open' : ''}`}>
+      <div className="row" onClick={() => setExpanded(!expanded)}>
+        <input type="checkbox" checked={selected} disabled={gaps.length > 0} onClick={(e) => e.stopPropagation()} onChange={onToggle} title={gaps.length ? 'Fill the missing fields first' : 'Select'} />
+        <div className="row-main">
+          <div className="row-title">{d.company || 'Company not filled yet'}</div>
+          <div className="row-sub">
+            <span className={`sdot ${d.source}`} />{d.source}
+            {who && <> · {who}</>}
+            {d.salesman_name && <> · → {d.salesman_name}</>}
+          </div>
+        </div>
+        <div className="row-right">
+          {gaps.length
+            ? <span className="status bad" title={`Missing: ${gaps.map((g) => fieldName[g]).join(', ')}`}>{gaps.length} missing</span>
+            : <span className="status ok">Ready</span>}
+          <span className="row-time">{when(d.created_at)}</span>
+          {!gaps.length && !expanded && (
+            <button className="btn primary sm" disabled={busy} onClick={(e) => { e.stopPropagation(); onPush(); }}>Push</button>
+          )}
+          <span className="chev" aria-hidden="true">{expanded ? '−' : '+'}</span>
         </div>
       </div>
 
-      <Docs d={d} docs={docs} onDocs={onDocs} onNotice={onNotice} />
+      {expanded && (
+        <div className="row-body">
+          {d.dup_warning && <div className="alert warn small">{d.dup_warning}</div>}
+          {d.push_error && <div className="alert bad small">{d.push_error}</div>}
+          {!d.parsed && d.raw_text && <div className="alert warn small">AI has not read this one yet.</div>}
 
-      {d.raw_text && (
-        <div>
-          <button className="link" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} original message</button>
-          {open && <pre className="raw">{d.raw_text}</pre>}
+          <div className="grid">
+            {text('company', 'Company *')}
+            <label className={gaps.includes('salesman_id') ? 'need' : ''}>Salesman *
+              <select value={d.salesman_id || ''} onChange={(e) => onSave({ salesman_id: e.target.value || null, salesman_name: userName(e.target.value) })}>
+                <option value="">Pick a salesman</option>
+                {salesmen.map((u) => <option key={u.id} value={u.id}>{u.name}{u.role && u.role !== 'Sales Rep' ? ` (${u.role})` : ''}</option>)}
+              </select>
+            </label>
+            <label className={gaps.includes('customer_category') ? 'need' : ''}>Customer category *
+              <select value={d.customer_category || ''} onChange={(e) => onSave({ customer_category: e.target.value || null })}>
+                <option value="">Pick a category</option>
+                {meta.customerCategories.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </label>
+            <label>Source
+              <select value={d.source} onChange={(e) => onSave({ source: e.target.value })}>
+                {['Mayur', 'WhatsApp', 'Email', 'Counter'].map((x) => <option key={x}>{x}</option>)}
+              </select>
+            </label>
+            {text('contact_name', 'Contact person')}
+            {text('phone', 'Phone')}
+            {text('email', 'Email', { type: 'email' })}
+            {text('trn', 'TRN', { inputMode: 'numeric', maxLength: 15 })}
+            {text('approx_qty', 'Approx quantity')}
+            {text('notes', 'Notes')}
+          </div>
+
+          <div className={`products ${gaps.includes('products') ? 'need' : ''}`}>
+            <span className="label">Products *</span>
+            <div className="chips">
+              {meta.products.map((p) => (
+                <button type="button" key={p} className={`chip ${(d.products || []).includes(p) ? 'on' : ''}`} onClick={() => toggleProduct(p)}>{p}</button>
+              ))}
+              {!meta.products.length && <span className="muted">Connect Zoho CRM to load products</span>}
+            </div>
+          </div>
+
+          <Docs d={d} docs={docs} onDocs={onDocs} onNotice={onNotice} />
+
+          {d.raw_text && (
+            <div className="raw-wrap">
+              <button className="link small" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} original message</button>
+              {open && <pre className="raw">{d.raw_text}</pre>}
+            </div>
+          )}
+
+          <div className="row-end">
+            <button className="btn ghost" onClick={onFilter}>Not a lead</button>
+            <button className="btn ghost danger" onClick={onDelete}>Delete</button>
+            <button className="btn primary" disabled={gaps.length > 0 || busy} onClick={onPush}>
+              {gaps.length ? `Fill ${gaps.length} more` : 'Push to CRM'}
+            </button>
+          </div>
         </div>
       )}
-
-      <div className="row-end">
-        <button className="btn ghost" onClick={onFilter}>Move to Filtered out</button>
-        <button className="btn ghost danger" onClick={onDelete}>Delete</button>
-        <button className="btn primary" disabled={gaps.length > 0 || busy} onClick={onPush}>
-          {gaps.length ? `Fill ${gaps.length} field${gaps.length > 1 ? 's' : ''}` : 'Push to CRM'}
-        </button>
-      </div>
     </div>
   );
 }
@@ -527,16 +542,25 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
     setAsking(false);
   }
 
+  const [expanded, setExpanded] = useState(false);
+
   return (
-    <div className={`card sent ${selected ? 'picked' : ''}`}>
-      <div className="card-head">
-        <input type="checkbox" checked={selected} onChange={onToggle} title="Select" />
-        <span className={`pill ${d.source}`}>{d.source}</span>
-        <strong>{d.company}</strong>
-        <span className="muted">→ {d.salesman_name || 'salesman'} · {when(d.pushed_at)} by {d.pushed_by}</span>
-        {d.crm_lead_id && <a className="link" href={CRM_LEAD_URL + d.crm_lead_id} target="_blank" rel="noreferrer">Open in CRM</a>}
+    <div className={`card lead sent ${selected ? 'picked' : ''} ${expanded ? 'open' : ''}`}>
+      <div className="row" onClick={() => setExpanded(!expanded)}>
+        <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={onToggle} title="Select" />
+        <div className="row-main">
+          <div className="row-title">{d.company}</div>
+          <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source} · → {d.salesman_name || 'salesman'}</div>
+        </div>
+        <div className="row-right">
+          {d.books_match_status === 'confirmed' && money ? <span className="money">{aed(money.revenue)}</span>
+            : d.books_match_status === 'suggested' ? <span className="status warn">Check match</span>
+            : d.books_match_status === 'confirmed' ? <span className="status">Matched</span>
+            : <span className="status">Not in Books yet</span>}
+          <span className="row-time">{when(d.pushed_at)}</span>
+          <span className="chev" aria-hidden="true">{expanded ? '−' : '+'}</span>
+        </div>
       </div>
-      {d.push_error && <div className="alert warn small">{d.push_error}</div>}
 
       {d.books_match_status === 'suggested' && d.books_match_name && (
         <div className="alert warn small match">
@@ -548,28 +572,33 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
         </div>
       )}
 
-      {d.books_match_status === 'confirmed' && (
-        <div className="earned">
-          <span className="label">In Books{d.books_match_name ? ` · ${d.books_match_name}` : ''}</span>
-          {money ? (
-            <div className="earned-row">
-              <span className="earned-n">{aed(money.revenue)}</span>
-              <span className="muted small">
-                before VAT · {money.invoices} invoice{money.invoices === 1 ? '' : 's'}
-                {money.creditNotes ? `, ${money.creditNotes} credit note${money.creditNotes === 1 ? '' : 's'} taken off` : ''}
-                {money.quotes ? ` · ${money.quotes} quote${money.quotes === 1 ? '' : 's'} worth ${aed(money.quoted)}` : ''}
-              </span>
+      {expanded && (
+        <div className="row-body">
+          {d.push_error && <div className="alert warn small">{d.push_error}</div>}
+          {d.books_match_status === 'confirmed' && (
+            <div className="earned">
+              <span className="label">In Books{d.books_match_name ? ` · ${d.books_match_name}` : ''}</span>
+              {money ? (
+                <div className="earned-row">
+                  <span className="earned-n">{aed(money.revenue)}</span>
+                  <span className="muted small">
+                    before VAT · {money.invoices} invoice{money.invoices === 1 ? '' : 's'}
+                    {money.creditNotes ? `, ${money.creditNotes} credit note${money.creditNotes === 1 ? '' : 's'} taken off` : ''}
+                    {money.quotes ? ` · ${money.quotes} quote${money.quotes === 1 ? '' : 's'} worth ${aed(money.quoted)}` : ''}
+                  </span>
+                </div>
+              ) : <span className="muted small">Nothing pulled yet. It runs tonight, or press Sync now in Settings.</span>}
+              {d.books_invoiced_under && <p className="muted small">Invoiced under {d.books_invoiced_under}. The lead still counts for {d.salesman_name || 'this salesman'}.</p>}
             </div>
-          ) : <span className="muted small">Nothing pulled yet. It runs tonight, or press Sync now in Settings.</span>}
-          {d.books_invoiced_under && <p className="muted small">Invoiced under {d.books_invoiced_under}. The lead still counts for {d.salesman_name || 'this salesman'}.</p>}
+          )}
+          <Docs d={d} docs={docs} onDocs={onDocs} onNotice={onNotice} sent />
+          <div className="row-end">
+            {d.crm_lead_id && <a className="link small" href={CRM_LEAD_URL + d.crm_lead_id} target="_blank" rel="noreferrer">Open in CRM</a>}
+            <button className="btn ghost" onClick={() => onRecall('filtered')}>Recall to Not a lead</button>
+            <button className="btn" onClick={() => onRecall('draft')}>Recall to Drafts</button>
+          </div>
         </div>
       )}
-
-      <Docs d={d} docs={docs} onDocs={onDocs} onNotice={onNotice} sent />
-      <div className="row-end">
-        <button className="btn ghost" onClick={() => onRecall('filtered')}>Recall to Filtered out</button>
-        <button className="btn" onClick={() => onRecall('draft')}>Recall to Drafts</button>
-      </div>
     </div>
   );
 }
