@@ -313,11 +313,7 @@ export default function Home() {
                         onPush={() => push([d.id])} busy={!!busy}
                         docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice} />
                     ) : tab === 'filtered' ? (
-                      <div className="card" key={d.id}>
-                        <div className="card-head"><span className={`pill ${d.source}`}>{d.source}</span><span className="muted">{d.sender ? `+${d.sender}` : ''} · {when(d.created_at)}</span></div>
-                        <pre className="raw">{d.raw_text}</pre>
-                        <div className="row-end"><button className="btn" onClick={() => move([d.id], 'draft')}>Move to Drafts</button></div>
-                      </div>
+                      <FilteredRow key={d.id} d={d} onMove={() => move([d.id], 'draft')} />
                     ) : (
                       <SentCard key={d.id} d={d} money={money[d.id]}
                         selected={selected.has(d.id)} onToggle={() => toggle(d.id)}
@@ -340,6 +336,30 @@ export default function Home() {
       </div>
 
       {showSettings && <Settings meta={meta} salesmen={salesmen} onClose={() => { setShowSettings(false); loadMeta(true); }} />}
+    </div>
+  );
+}
+
+// A message that did not look like a lead: who sent it and the start of what they said.
+// Click to read all of it; one button sends it to Drafts if it was real after all.
+function FilteredRow({ d, onMove }) {
+  const [open, setOpen] = useState(false);
+  const who = d.contact_name || (d.sender ? (d.source === 'Email' ? d.sender : `+${d.sender}`) : 'Unknown sender');
+  const first = String(d.raw_text || '').replace(/\s+/g, ' ').trim();
+  return (
+    <div className={`card lead ${open ? 'open' : ''}`}>
+      <div className="row" onClick={() => setOpen(!open)}>
+        <div className="row-main">
+          <div className="row-title">{who}</div>
+          <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source} · {first.slice(0, 90) || 'No text'}</div>
+        </div>
+        <div className="row-right">
+          <span className="row-time">{when(d.updated_at || d.created_at)}</span>
+          <button className="btn sm" onClick={(e) => { e.stopPropagation(); onMove(); }}>It is a lead</button>
+          <span className="chev" aria-hidden="true">{open ? '−' : '+'}</span>
+        </div>
+      </div>
+      {open && <div className="row-body"><pre className="raw">{d.raw_text}</pre></div>}
     </div>
   );
 }
@@ -711,6 +731,7 @@ function Settings({ meta, salesmen, onClose }) {
   const [rot, setRot] = useState([]);
   const [kw, setKw] = useState('');
   const [mayur, setMayur] = useState('');
+  const [ignore, setIgnore] = useState('');
   const [msg, setMsg] = useState(null);
 
   useEffect(() => {
@@ -719,6 +740,7 @@ function Settings({ meta, salesmen, onClose }) {
       setRot(j.rotation.ids || []);
       setKw((j.keywords || []).join(', '));
       setMayur((j.mayur_numbers || []).join(', '));
+      setIgnore((j.ignore_numbers || []).join(', '));
     }).catch((e) => setMsg({ bad: true, text: e.message }));
   }, []);
 
@@ -728,6 +750,7 @@ function Settings({ meta, salesmen, onClose }) {
         rotation_ids: rot,
         keywords: kw.split(',').map((x) => x.trim()).filter(Boolean),
         mayur_numbers: mayur.split(',').map((x) => x.trim()).filter(Boolean),
+        ignore_numbers: ignore.split(',').map((x) => x.trim()).filter(Boolean),
       }) });
       setMsg({ bad: false, text: 'Saved.' });
     } catch (e) { setMsg({ bad: true, text: e.message }); }
@@ -765,12 +788,19 @@ function Settings({ meta, salesmen, onClose }) {
             </div>
 
             <h3>WhatsApp keywords</h3>
-            <p className="muted small">A WhatsApp message (not from Mayur) becomes a draft only if it contains one of these words. Others go to Filtered out.</p>
+            <p className="muted small">A new WhatsApp number goes to Filtered out. As soon as any message from it contains one of these words, it moves to Drafts. All messages from one number in a week are kept together in one entry.</p>
             <textarea rows={4} value={kw} onChange={(e) => setKw(e.target.value)} />
 
             <h3>Mayur&apos;s WhatsApp numbers</h3>
             <p className="muted small">Messages from these numbers become a lead only when they contain /lead. Anything he sends in the next 10 minutes is added to that lead. His normal chat is never saved.</p>
             <input value={mayur} onChange={(e) => setMayur(e.target.value)} />
+
+            <h3>Ignore these numbers</h3>
+            <p className="muted small">Messages from these numbers are never saved (staff, suppliers, friends). Comma separated.
+              People saved in the phone&apos;s WhatsApp contacts are ignored automatically: {s.contacts && s.contacts.count
+                ? `${s.contacts.count} known contacts, last synced ${when(s.contacts.updated_at)}.`
+                : 'no contacts synced yet.'}</p>
+            <input value={ignore} onChange={(e) => setIgnore(e.target.value)} placeholder="9715..., 9715..." />
 
             <h3>How money is counted</h3>
             <p className="muted small">Invoices minus credit notes, before VAT, from the day the lead came in, with no end date. To stop counting a customer, open the lead in Sent to CRM and press Stop counting.</p>

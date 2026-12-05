@@ -95,7 +95,10 @@ Prerequisites: staff phone on the latest WhatsApp Business, number used in the a
    Meta's handshake (GET) should pass straight away.
 3. Meta Embedded Signup: log in as the portfolio admin, pick Lapiz Blue's Business Portfolio, choose the number already on the WhatsApp Business app, approve on the staff phone. **Decline chat-history sharing.**
 4. Dualhook shows the connection active and webhook deliveries green. Send a test message (see §9 step 8).
-5. Ask Dualhook support whether a signing secret for `x-hub-signature-256` is available. If yes, add it as `WHATSAPP_APP_SECRET` in Vercel and redeploy.
+5. Make sure the `smb_app_state_sync` webhook field is routed to our URL (Dualhook lists it as routable), and ask Dualhook to **trigger the initial contact sync** (Meta's SMB App Data API, must happen within 24 hours of connecting). Settings → "Ignore these numbers" then shows "N known contacts, last synced …". Without it, only the manual ignore list applies.
+6. Ask Dualhook support whether a signing secret for `x-hub-signature-256` is available. If yes, add it as `WHATSAPP_APP_SECRET` in Vercel and redeploy.
+
+Before deploying the WhatsApp rules (tables `wa_contacts`, `wa_seen`): run `supabase/schema.sql` once (§5).
 
 Keep-alive: Meta drops coexistence if the WhatsApp Business app on the phone isn't opened for ~14 days. Dualhook reminds at day 13. If it drops, reconnect from step 2.
 
@@ -143,6 +146,8 @@ Books is read only by design: the scopes are all `.READ` and `lib/books.js` only
 | A lead shows no money after confirming Yes | The documents are pulled on the next run. Press **Sync now**, or check the date: nothing dated before the lead came in, or after a Stop counting day, counts |
 | A lead's money looks too low | The customer may exist in both Books orgs and only the Dubai one is counted; or someone pressed Stop counting; or another lead of the same customer is newer and took the invoice; or they are still drafts in Books |
 | The nightly run did not happen | Vercel → Project → Cron Jobs (needs `CRON_SECRET` set and a plan that allows crons). Logs: filter `/api/books-sync` |
+| WhatsApp: a known person's message was saved | Settings shows "no contacts synced yet" → Dualhook hasn't triggered the contact sync; add the number to Ignore these numbers meanwhile |
+| WhatsApp: two entries for one number | The earlier one was pushed/deleted, or its last message is older than 7 days; both by design |
 
 ## 9. Testing before a release
 
