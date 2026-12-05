@@ -1,7 +1,7 @@
 import './globals.css';
 
 export const metadata = { title: 'Lead Staging | Lapiz Blue', description: 'Review leads before they go to Zoho CRM' };
-export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#030814' };
+export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#070b1c' };
 
 export default function RootLayout({ children }) {
   return (
