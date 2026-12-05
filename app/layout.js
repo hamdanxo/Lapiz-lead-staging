@@ -9,8 +9,8 @@ export default function RootLayout({ children }) {
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* Cormorant Garamond for titles, Nunito Sans for everything else */}
-        <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Nunito+Sans:opsz,wght@6..12,300;6..12,400;6..12,600;6..12,700&display=swap" rel="stylesheet" />
+        {/* Plus Jakarta Sans for everything: clean, rounded, easy to read on a dashboard */}
+        <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
       </head>
       <body><div className="backdrop" aria-hidden="true" /><div className="grain" aria-hidden="true" />{children}</body>
     </html>

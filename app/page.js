@@ -4,10 +4,10 @@ import { supabaseBrowser } from '@/lib/supabase-browser';
 
 const CRM_LEAD_URL = 'https://crm.zoho.com/crm/org719219149/tab/Leads/';
 const TABS = [
-  { key: 'draft', label: 'Drafts' },
-  { key: 'filtered', label: 'Filtered out' },
-  { key: 'pushed', label: 'Sent to CRM' },
-  { key: 'reports', label: 'Reports' },
+  { key: 'draft', label: 'Drafts', icon: 'inbox', title: 'Check, then send', sub: 'New leads wait here. Fill the red fields, then push them to Zoho CRM.' },
+  { key: 'filtered', label: 'Filtered out', icon: 'filter', title: 'Filtered out', sub: 'Messages that did not look like leads. Move any real one back to Drafts.' },
+  { key: 'pushed', label: 'Sent to CRM', icon: 'send', title: 'Sent to CRM', sub: 'Leads already in Zoho CRM, and what each one earned in Zoho Books.' },
+  { key: 'reports', label: 'Reports', icon: 'chart', title: 'Reports', sub: 'Count leads by week, month or year, by salesman, brand and source.' },
 ];
 const SOURCES = ['Mayur', 'WhatsApp', 'Email', 'Counter'];
 const PERIODS = [
@@ -65,6 +65,7 @@ export default function Home() {
   const [docsBy, setDocsBy] = useState({});
   const [money, setMoney] = useState({}); // what each sent lead has earned, counted on the server
   const [sort, setSort] = useState('new'); // newest or oldest first in the three lead lists
+  const [source, setSource] = useState('all'); // filter chips above the list, on screen only
 
   const groupDocs = (docs) => {
     const by = {};
@@ -87,7 +88,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => { loadMeta(); }, [loadMeta]);
-  useEffect(() => { setSelected(new Set()); load(tab).catch((e) => setNotice({ bad: true, text: e.message })); }, [tab, load]);
+  useEffect(() => { setSelected(new Set()); setSource('all'); load(tab).catch((e) => setNotice({ bad: true, text: e.message })); }, [tab, load]);
 
   const salesmen = useMemo(() => {
     const reps = meta.users.filter((u) => u.role === 'Sales Rep');
@@ -188,107 +189,242 @@ export default function Home() {
   const ready = drafts.filter((d) => !missing(d).length);
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
+  const shown = source === 'all' ? drafts : drafts.filter((d) => d.source === source);
+  const sourcesHere = SOURCES.filter((s) => drafts.some((d) => d.source === s));
+  const current = TABS.find((t) => t.key === tab) || TABS[0];
+
   return (
-    <div className="page">
-      <header className="top">
-        <div className="brand"><img src="/lapiz-logo-white.svg" alt="Lapiz Blue" className="logo" /><span className="sep" />Lead Staging</div>
-        <div className="top-actions">
-          <button className="btn primary" onClick={fetchLeads} disabled={!!busy}>{busy === 'fetch' ? 'Fetching…' : 'Fetch leads'}</button>
-          <button className="btn" onClick={() => setShowSettings(true)}>Settings</button>
-          <button className="btn ghost" onClick={signOut}>Sign out</button>
-        </div>
-      </header>
-
-      {(meta.connected.crm === false || meta.connected.mail === false) && (
-        <div className="alert warn">
-          {meta.connected.crm === false && 'Zoho CRM is not connected yet. '}
-          {meta.connected.mail === false && 'Zoho Mail is not connected yet. '}
-          <button className="link" onClick={() => setShowSettings(true)}>Open Settings to connect</button>
-        </div>
-      )}
-      {notice && <div className={`alert ${notice.bad ? 'bad' : 'good'}`}>{notice.text}<button className="x" onClick={() => setNotice(null)}>×</button></div>}
-
-      <nav className="tabs">
-        {TABS.map((t) => (
-          <button key={t.key} className={`tab ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
-            {t.label} <span className="count">{counts[t.key] ?? ''}</span>
+    <div className="shell">
+      <aside className="side">
+        <div className="side-brand"><img src="/lapiz-logo-white.svg" alt="Lapiz Blue" className="logo" /></div>
+        <nav className="side-nav">
+          {TABS.map((t) => (
+            <button key={t.key} className={`side-item ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
+              <span className="side-icon"><Icon name={t.icon} /></span>
+              <span className="side-label">{t.label}</span>
+              {t.key !== 'reports' && counts[t.key] ? <span className="side-count">{counts[t.key]}</span> : null}
+            </button>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <button className="side-item" onClick={() => setShowSettings(true)}>
+            <span className="side-icon"><Icon name="settings" /></span><span className="side-label">Settings</span>
           </button>
-        ))}
-      </nav>
+          <button className="side-item" onClick={signOut}>
+            <span className="side-icon"><Icon name="logout" /></span><span className="side-label">Sign out</span>
+          </button>
+        </div>
+      </aside>
 
-      {tab === 'reports' ? (
-        <Reports meta={meta} onNotice={setNotice} />
-      ) : (
-        <>
-          {drafts.length > 0 && (
-            <div className="listbar">
-              <span className="muted small">{tab === 'pushed' ? 'By the date sent to CRM' : 'By the date the lead came in'}</span>
-              <button className="link" title="Change the order" onClick={() => setSort(sort === 'new' ? 'old' : 'new')}>
-                {sort === 'new' ? 'Newest first' : 'Oldest first'} ⇅
-              </button>
+      <div className="main">
+        <header className="topbar">
+          <div className="crumbs"><span>Lead Staging</span><span className="crumb-sep">/</span><span className="crumb-on">{current.label}</span></div>
+          <div className="top-right">
+            <span className="today-pill"><Icon name="calendar" /> {new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: '2-digit', month: 'short' })}</span>
+          </div>
+        </header>
+
+        {(meta.connected.crm === false || meta.connected.mail === false) && (
+          <div className="alert warn">
+            {meta.connected.crm === false && 'Zoho CRM is not connected yet. '}
+            {meta.connected.mail === false && 'Zoho Mail is not connected yet. '}
+            <button className="link" onClick={() => setShowSettings(true)}>Open Settings to connect</button>
+          </div>
+        )}
+        {notice && <div className={`alert ${notice.bad ? 'bad' : 'good'}`}>{notice.text}<button className="x" onClick={() => setNotice(null)}>×</button></div>}
+
+        <div className={`content ${tab === 'reports' ? 'wide' : ''}`}>
+          <section className="col-main">
+            <div className="hero">
+              <h1><span className="grad">{current.title}</span></h1>
+              <p className="muted">{current.sub}</p>
             </div>
-          )}
 
-          {tab === 'draft' && drafts.length > 0 && (
-            <div className="bulk">
-              <label className="check">
-                <input type="checkbox"
-                  checked={ready.length > 0 && ready.every((d) => selected.has(d.id))}
-                  onChange={(e) => setSelected(e.target.checked ? new Set(ready.map((d) => d.id)) : new Set())} />
-                Select all ready ({ready.length})
-              </label>
-              <button className="btn primary" disabled={!selected.size || !!busy} onClick={() => push([...selected])}>
-                {busy === 'push' ? 'Sending…' : `Push ${selected.size || ''} to CRM`}
-              </button>
-            </div>
-          )}
-
-          {tab === 'pushed' && drafts.length > 0 && (
-            <div className="bulk">
-              <label className="check">
-                <input type="checkbox"
-                  checked={drafts.length > 0 && drafts.every((d) => selected.has(d.id))}
-                  onChange={(e) => setSelected(e.target.checked ? new Set(drafts.map((d) => d.id)) : new Set())} />
-                Select all ({drafts.length})
-              </label>
-              <button className="btn primary" disabled={!selected.size} onClick={() => move([...selected], 'draft', recallText(selected.size))}>
-                {`Recall ${selected.size || ''} to Drafts`}
-              </button>
-              <button className="btn danger" disabled={!selected.size} onClick={() => removeSent([...selected])}>
-                {`Remove ${selected.size || ''} from list`}
-              </button>
-            </div>
-          )}
-
-          <section className="list">
-            {drafts.length === 0 && <div className="empty">{tab === 'draft' ? 'No drafts waiting. Press Fetch leads to check for new ones.' : 'Nothing here.'}</div>}
-            {drafts.map((d) =>
-              tab === 'draft' ? (
-                <DraftCard key={d.id} d={d} meta={meta} salesmen={salesmen}
-                  selected={selected.has(d.id)} onToggle={() => toggle(d.id)}
-                  onLocal={(f) => patchLocal(d.id, f)} onSave={(f) => save(d.id, f)}
-                  onDelete={() => confirm('Delete this draft? It will not go to CRM.') && setStatus(d.id, 'delete')}
-                  onFilter={() => move([d.id], 'filtered')}
-                  onPush={() => push([d.id])} busy={!!busy}
-                  docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice} />
-              ) : tab === 'filtered' ? (
-                <div className="card" key={d.id}>
-                  <div className="card-head"><span className={`pill ${d.source}`}>{d.source}</span><span className="muted">{d.sender ? `+${d.sender}` : ''} · {when(d.created_at)}</span></div>
-                  <pre className="raw">{d.raw_text}</pre>
-                  <div className="row-end"><button className="btn" onClick={() => move([d.id], 'draft')}>Move to Drafts</button></div>
+            {tab === 'reports' ? (
+              <Reports meta={meta} onNotice={setNotice} />
+            ) : (
+              <>
+                <div className="toolbar">
+                  <div className="filters">
+                    <button className={`fchip ${source === 'all' ? 'on' : ''}`} onClick={() => setSource('all')}><span className="fdot all" />All {drafts.length}</button>
+                    {sourcesHere.map((s) => (
+                      <button key={s} className={`fchip ${source === s ? 'on' : ''}`} onClick={() => setSource(s)}>
+                        <span className={`fdot ${s}`} />{s} {drafts.filter((d) => d.source === s).length}
+                      </button>
+                    ))}
+                    <button className="fchip icon" title="Change the order" onClick={() => setSort(sort === 'new' ? 'old' : 'new')}>
+                      <Icon name="sort" /> {sort === 'new' ? 'Newest' : 'Oldest'}
+                    </button>
+                  </div>
+                  <button className="btn primary glow" onClick={fetchLeads} disabled={!!busy}>{busy === 'fetch' ? 'Fetching…' : 'Fetch leads'}</button>
                 </div>
-              ) : (
-                <SentCard key={d.id} d={d} money={money[d.id]}
-                  selected={selected.has(d.id)} onToggle={() => toggle(d.id)}
-                  docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice}
-                  onRecall={(to) => move([d.id], to, recallText(1, d.company))} />
-              )
+
+                {tab === 'draft' && drafts.length > 0 && (
+                  <div className="bulk">
+                    <label className="check">
+                      <input type="checkbox"
+                        checked={ready.length > 0 && ready.every((d) => selected.has(d.id))}
+                        onChange={(e) => setSelected(e.target.checked ? new Set(ready.map((d) => d.id)) : new Set())} />
+                      Select all ready ({ready.length})
+                    </label>
+                    <button className="btn primary" disabled={!selected.size || !!busy} onClick={() => push([...selected])}>
+                      {busy === 'push' ? 'Sending…' : `Push ${selected.size || ''} to CRM`}
+                    </button>
+                  </div>
+                )}
+
+                {tab === 'pushed' && drafts.length > 0 && (
+                  <div className="bulk">
+                    <label className="check">
+                      <input type="checkbox"
+                        checked={drafts.length > 0 && drafts.every((d) => selected.has(d.id))}
+                        onChange={(e) => setSelected(e.target.checked ? new Set(drafts.map((d) => d.id)) : new Set())} />
+                      Select all ({drafts.length})
+                    </label>
+                    <span className="bulk-btns">
+                      <button className="btn" disabled={!selected.size} onClick={() => move([...selected], 'draft', recallText(selected.size))}>
+                        {`Recall ${selected.size || ''} to Drafts`}
+                      </button>
+                      <button className="btn danger" disabled={!selected.size} onClick={() => removeSent([...selected])}>
+                        {`Remove ${selected.size || ''} from list`}
+                      </button>
+                    </span>
+                  </div>
+                )}
+
+                <section className="list">
+                  {shown.length === 0 && <div className="empty">{tab === 'draft' ? 'No drafts waiting. Press Fetch leads to check for new ones.' : 'Nothing here.'}</div>}
+                  {shown.map((d) =>
+                    tab === 'draft' ? (
+                      <DraftCard key={d.id} d={d} meta={meta} salesmen={salesmen}
+                        selected={selected.has(d.id)} onToggle={() => toggle(d.id)}
+                        onLocal={(f) => patchLocal(d.id, f)} onSave={(f) => save(d.id, f)}
+                        onDelete={() => confirm('Delete this draft? It will not go to CRM.') && setStatus(d.id, 'delete')}
+                        onFilter={() => move([d.id], 'filtered')}
+                        onPush={() => push([d.id])} busy={!!busy}
+                        docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice} />
+                    ) : tab === 'filtered' ? (
+                      <div className="card" key={d.id}>
+                        <div className="card-head"><span className={`pill ${d.source}`}>{d.source}</span><span className="muted">{d.sender ? `+${d.sender}` : ''} · {when(d.created_at)}</span></div>
+                        <pre className="raw">{d.raw_text}</pre>
+                        <div className="row-end"><button className="btn" onClick={() => move([d.id], 'draft')}>Move to Drafts</button></div>
+                      </div>
+                    ) : (
+                      <SentCard key={d.id} d={d} money={money[d.id]}
+                        selected={selected.has(d.id)} onToggle={() => toggle(d.id)}
+                        docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice}
+                        onRecall={(to) => move([d.id], to, recallText(1, d.company))} />
+                    )
+                  )}
+                </section>
+              </>
             )}
           </section>
-        </>
-      )}
+
+          {tab !== 'reports' && (
+            <aside className="col-side">
+              <SideSummary tab={tab} counts={counts} drafts={drafts} ready={ready.length} money={money} />
+              <SideConnections connected={meta.connected} onOpen={() => setShowSettings(true)} />
+              <SideActivity drafts={drafts} tab={tab} />
+            </aside>
+          )}
+        </div>
+      </div>
 
       {showSettings && <Settings meta={meta} salesmen={salesmen} onClose={() => { setShowSettings(false); loadMeta(true); }} />}
+    </div>
+  );
+}
+
+// Small line icons for the sidebar and buttons, drawn here so no icon library is needed.
+function Icon({ name }) {
+  const p = {
+    inbox: <><path d="M3 13h5l2 3h4l2-3h5" /><path d="M5 5h14l2 8v6H3v-6z" /></>,
+    filter: <path d="M3 5h18l-7 8v6l-4-2v-4z" />,
+    send: <><path d="M21 3 10 14" /><path d="M21 3l-7 18-4-7-7-4z" /></>,
+    chart: <><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></>,
+    settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>,
+    logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></>,
+    calendar: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
+    sort: <><path d="M7 4v16M3 16l4 4 4-4" /><path d="M17 20V4M13 8l4-4 4 4" /></>,
+  }[name];
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{p}</svg>;
+}
+
+// The top right card: what needs doing on this tab, in three numbers.
+function SideSummary({ tab, counts, drafts, ready, money }) {
+  const today = dubaiToday();
+  const inToday = drafts.filter((d) => new Date(d.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }) === today).length;
+  let title, rows;
+  if (tab === 'draft') {
+    title = 'Waiting for you';
+    rows = [['In Drafts', counts.draft || 0], ['Ready to push', ready], ['Missing info', drafts.length - ready], ['Came in today', inToday]];
+  } else if (tab === 'pushed') {
+    const vals = Object.values(money || {});
+    const total = vals.reduce((t, m) => t + Number(m.revenue || 0), 0);
+    const ask = drafts.filter((d) => d.books_match_status === 'suggested').length;
+    title = 'Sent to CRM';
+    rows = [['Leads sent', counts.pushed || 0], ['Matched in Books', drafts.filter((d) => d.books_match_status === 'confirmed').length], ['Waiting for Yes or No', ask]];
+    return (
+      <div className="widget hero-widget">
+        <div className="w-head"><span>{title}</span></div>
+        <div className="w-big">{aed(total)}</div>
+        <div className="muted small">earned before VAT from the leads on this page</div>
+        <ul className="w-rows">{rows.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul>
+      </div>
+    );
+  } else {
+    title = 'Filtered out';
+    rows = [['Messages here', counts.filtered || 0], ['Came in today', inToday]];
+  }
+  return (
+    <div className="widget hero-widget">
+      <div className="w-head"><span>{title}</span></div>
+      <ul className="w-rows">{rows.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul>
+    </div>
+  );
+}
+
+function SideConnections({ connected, onOpen }) {
+  const items = [['crm', 'Zoho CRM'], ['mail', 'Zoho Mail'], ['books', 'Zoho Books']];
+  return (
+    <div className="widget">
+      <div className="w-head"><span>Connections</span><button className="link small" onClick={onOpen}>Settings</button></div>
+      <ul className="w-conn">
+        {items.map(([k, label]) => (
+          <li key={k}><span className={`cdot ${connected[k] ? 'ok' : connected[k] === false ? 'bad' : ''}`} />{label}<span className="muted small">{connected[k] ? 'Connected' : connected[k] === false ? 'Not connected' : '…'}</span></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Leads on this tab per day for the last 7 days, as small bars.
+function SideActivity({ drafts, tab }) {
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const dt = new Date(Date.now() - i * 86400000);
+    days.push({ key: dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }), label: dt.toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', weekday: 'short' }).slice(0, 2), n: 0 });
+  }
+  const field = tab === 'pushed' ? 'pushed_at' : 'created_at';
+  for (const d of drafts) {
+    const k = d[field] && new Date(d[field]).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
+    const day = days.find((x) => x.key === k);
+    if (day) day.n++;
+  }
+  const max = Math.max(1, ...days.map((d) => d.n));
+  const total = days.reduce((t, d) => t + d.n, 0);
+  return (
+    <div className="widget">
+      <div className="w-head"><span>Last 7 days</span><span className="muted small">{total} lead{total === 1 ? '' : 's'}</span></div>
+      <div className="w-bars">
+        {days.map((d) => (
+          <div key={d.key} className="w-bar" title={`${d.n} on ${d.key}`}>
+            <div className="w-fill" style={{ height: `${Math.max(4, (d.n / max) * 100)}%`, opacity: d.n ? 1 : 0.25 }} />
+            <span>{d.label}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -316,6 +452,7 @@ function DraftCard({ d, meta, salesmen, selected, onToggle, onLocal, onSave, onD
         </select>
         <span className="muted">{d.sender && d.source !== 'Counter' ? `${d.source === 'Email' ? '' : '+'}${d.sender} · ` : ''}{when(d.created_at)}</span>
         {!d.parsed && d.raw_text && <span className="tag">AI pending</span>}
+        <strong className="card-title">{d.company || 'New lead, company not filled yet'}</strong>
       </div>
       {d.dup_warning && <div className="alert warn small">{d.dup_warning}</div>}
       {d.push_error && <div className="alert bad small">{d.push_error}</div>}
