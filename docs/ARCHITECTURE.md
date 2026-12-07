@@ -51,6 +51,8 @@ lib/
   whatsapp.js  webhookAuthorized() (signature or URL key, fail closed), planMessage() (the WhatsApp rules), parseStateSync() (contacts), messageText(). Unit-tested.
   reports.js   pure period maths in Dubai time (periodRange, monthsInRange, monthKey, dayKey), summarise(), toCsv(). Unit-tested.
   roi.js       pure money logic: the two org ids, matching keys (trnKey/phone9/emailKey/nameKey), buildIndex + matchLead, what counts (inWindow/countableDocs: from the lead day, no end unless the lead is stopped), assignDocs() (each document counts once, for the newest lead of that customer on or before its date), revenue(), leadMoney(), invoicedUnder(), roiSummary() for the ROI page. Unit-tested.
+  followups.js pure follow-up rules (waiting, check, no_quote, quote_open, not_found) and their labels. Unit-tested.
+  daily.js     builds and sends the one daily email (buildDaily, sendDaily) via zoho.mailSend.
   roi-data.js  reads confirmed leads and their lead_docs and runs assignDocs; used by the lead cards (moneyFor) and /api/roi (allMoney).
   books.js     Zoho Books reads only, with a per-org pacer (90 calls/minute): contactsPage, contactDetail, docList, docDetail, hadInvoiceBefore
   books-sync.js the nightly job: four stages (contacts → match → docs → trn) with a time budget and a saved cursor; answerMatch() for the Yes/No on the card
@@ -83,6 +85,8 @@ One row per lead. Key columns:
 | `mayur_numbers` | `["9715…"]` digits only |
 | `ignore_numbers` | `["9715…"]` digits only; WhatsApp senders never saved |
 | `zoho_crm`, `zoho_mail`, `zoho_books` | `{ client_id, client_secret, refresh_token, access_token, expires_at, account_id?, folder_id?, sent_folder_id? }` |
+| `report_emails` | `["a@b.com"]` who gets the daily email |
+| `daily_email_last` | `{ at, sent, to?, error?, reason? }` the last daily run, shown in Settings |
 | `books_docs_since` | when the last "what changed in Books" check started; the next pass asks from there |
 | `books_sync` | the nightly job's cursor and figures: `{ stage, org_i, page, started_at, counts, errors, last: { at, counts, errors } }`. `last` is the finished pass (what Settings shows); the rest is the pass still running. |
 | `crm_cache` | `{ at, users, customerCategories, products }` 15-min cache |

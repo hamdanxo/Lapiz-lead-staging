@@ -7,6 +7,7 @@ const TABS = [
   { key: 'draft', label: 'Drafts', icon: 'inbox', title: 'New leads', sub: 'Click a lead to check it. Push it when it says Ready.' },
   { key: 'filtered', label: 'Not a lead', icon: 'filter', title: 'Not a lead', sub: 'Messages that are not leads.' },
   { key: 'pushed', label: 'Sent to CRM', icon: 'send', title: 'Sent to CRM', sub: 'Leads in Zoho CRM and what each one earned.' },
+  { key: 'followups', label: 'Follow-ups', icon: 'bell', title: 'Follow-ups', sub: 'Leads that need someone to act, oldest first.' },
   { key: 'roi', label: 'ROI', icon: 'money', title: 'Return on leads', sub: 'Money each salesman made from the leads we gave them.' },
   { key: 'reports', label: 'Reports', icon: 'chart', title: 'Reports', sub: 'Leads by period, salesman, brand and source.' },
 ];
@@ -68,6 +69,7 @@ export default function Home() {
   const [sort, setSort] = useState('new'); // newest or oldest first in the three lead lists
   const [source, setSource] = useState('all'); // filter chips above the list, on screen only
   const [loaded, setLoaded] = useState(false); // so "All caught up" never shows while still loading
+  const [followCount, setFollowCount] = useState(0); // red number next to Follow-ups in the sidebar
 
   const groupDocs = (docs) => {
     const by = {};
@@ -77,7 +79,7 @@ export default function Home() {
 
   // Leads, counts and their files come back in one request. Reports has its own route.
   const load = useCallback(async (t = tab) => {
-    if (t === 'reports' || t === 'roi') return;
+    if (t === 'reports' || t === 'roi' || t === 'followups') return;
     const j = await api(`/api/drafts?status=${t}&sort=${sort}`);
     setDrafts(j.drafts || []);
     setCounts(j.counts || {});
@@ -91,6 +93,10 @@ export default function Home() {
   }, []);
 
   useEffect(() => { loadMeta(); }, [loadMeta]);
+  useEffect(() => {
+    api('/api/followups').then((j) => setFollowCount(Object.keys(j.labels || {}).reduce((t, k) => t + (j[k] || []).length, 0))).catch(() => {});
+  }, [counts]);
+
   useEffect(() => { setSelected(new Set()); setSource('all'); setLoaded(false); load(tab).catch((e) => setNotice({ bad: true, text: e.message })); }, [tab, load]);
 
   const salesmen = useMemo(() => {
@@ -205,7 +211,8 @@ export default function Home() {
             <button key={t.key} className={`side-item ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
               <span className="side-icon"><Icon name={t.icon} /></span>
               <span className="side-label">{t.label}</span>
-              {t.key !== 'reports' && counts[t.key] ? <span className="side-count">{counts[t.key]}</span> : null}
+              {t.key === 'followups' ? (followCount ? <span className="side-count alarm">{followCount}</span> : null)
+                : t.key !== 'reports' && t.key !== 'roi' && counts[t.key] ? <span className="side-count">{counts[t.key]}</span> : null}
             </button>
           ))}
         </nav>
@@ -236,14 +243,16 @@ export default function Home() {
         )}
         {notice && <div className={`alert ${notice.bad ? 'bad' : 'good'}`}>{notice.text}<button className="x" onClick={() => setNotice(null)}>×</button></div>}
 
-        <div className={`content ${tab === 'reports' || tab === 'roi' ? 'wide' : ''}`}>
+        <div className={`content ${['reports', 'roi', 'followups'].includes(tab) ? 'wide' : ''}`}>
           <section className="col-main">
             <div className="hero">
               <h1><span className="grad">{current.title}</span></h1>
               <p className="muted">{current.sub}</p>
             </div>
 
-            {tab === 'roi' ? (
+            {tab === 'followups' ? (
+              <Followups onCount={setFollowCount} />
+            ) : tab === 'roi' ? (
               <Roi />
             ) : tab === 'reports' ? (
               <Reports meta={meta} onNotice={setNotice} />
@@ -326,7 +335,7 @@ export default function Home() {
             )}
           </section>
 
-          {tab !== 'reports' && tab !== 'roi' && (
+          {!['reports', 'roi', 'followups'].includes(tab) && (
             <aside className="col-side">
               <SideSummary tab={tab} counts={counts} drafts={drafts} ready={ready.length} money={money} />
               <SideActivity drafts={drafts} tab={tab} />
@@ -376,6 +385,7 @@ function Icon({ name }) {
     calendar: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
     sort: <><path d="M7 4v16M3 16l4 4 4-4" /><path d="M17 20V4M13 8l4-4 4 4" /></>,
     money: <><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></>,
   }[name];
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{p}</svg>;
 }
@@ -732,6 +742,8 @@ function Settings({ meta, salesmen, onClose }) {
   const [kw, setKw] = useState('');
   const [mayur, setMayur] = useState('');
   const [ignore, setIgnore] = useState('');
+  const [emails, setEmails] = useState('');
+  const [testing, setTesting] = useState(false);
   const [msg, setMsg] = useState(null);
 
   useEffect(() => {
@@ -741,6 +753,7 @@ function Settings({ meta, salesmen, onClose }) {
       setKw((j.keywords || []).join(', '));
       setMayur((j.mayur_numbers || []).join(', '));
       setIgnore((j.ignore_numbers || []).join(', '));
+      setEmails((j.report_emails || []).join(', '));
     }).catch((e) => setMsg({ bad: true, text: e.message }));
   }, []);
 
@@ -751,9 +764,19 @@ function Settings({ meta, salesmen, onClose }) {
         keywords: kw.split(',').map((x) => x.trim()).filter(Boolean),
         mayur_numbers: mayur.split(',').map((x) => x.trim()).filter(Boolean),
         ignore_numbers: ignore.split(',').map((x) => x.trim()).filter(Boolean),
+        report_emails: emails.split(',').map((x) => x.trim()).filter(Boolean),
       }) });
       setMsg({ bad: false, text: 'Saved.' });
     } catch (e) { setMsg({ bad: true, text: e.message }); }
+  }
+
+  async function sendTest() {
+    setTesting(true); setMsg(null);
+    try {
+      const r = await api('/api/daily-email', { method: 'POST' });
+      setMsg(r.sent ? { bad: false, text: `Sent to ${r.to.join(', ')}.` } : { bad: true, text: r.reason });
+    } catch (e) { setMsg({ bad: true, text: e.message }); }
+    setTesting(false);
   }
 
   return (
@@ -766,8 +789,8 @@ function Settings({ meta, salesmen, onClose }) {
           help="Use a Self Client created while logged in as a CRM admin (e.g. Adil)."
           scopes="ZohoCRM.modules.leads.ALL,ZohoCRM.modules.attachments.CREATE,ZohoCRM.users.READ,ZohoCRM.settings.fields.READ,ZohoCRM.settings.layouts.READ" />
         <ConnectBox kind="mail" title="Zoho Mail (Leads folder)" connected={meta.connected.mail}
-          help="Use a Self Client created while logged in as tarun.s@lapizblue.com, because it reads that inbox."
-          scopes="ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ" />
+          help="Use a Self Client created while logged in as tarun.s@lapizblue.com, because it reads that inbox. It can also send the one daily summary email from it."
+          scopes="ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ,ZohoMail.messages.CREATE" />
         <ConnectBox kind="books" title="Zoho Books (read only)" connected={meta.connected.books} reuse
           help="The same Self Client as Zoho CRM. Leave Client ID and Secret empty and the saved CRM ones are used; just generate a code with these scopes. The app only ever reads from Books."
           scopes="ZohoBooks.contacts.READ,ZohoBooks.invoices.READ,ZohoBooks.estimates.READ,ZohoBooks.creditnotes.READ,ZohoBooks.settings.READ" />
@@ -805,6 +828,14 @@ function Settings({ meta, salesmen, onClose }) {
               !s.history || !s.history.chunks ? 'none received yet.'
                 : s.history.error && !s.history.messages ? `not shared (${s.history.error}).`
                 : `${s.history.messages} messages in ${s.history.threads} chats, saved in ${s.history.chunks} parts${s.history.phases_done && s.history.phases_done.length === 3 ? ', complete' : ', still arriving'}.`}</p>
+
+            <h3>Daily email</h3>
+            <p className="muted small">One email a day at 8:41am Dubai time: what needs a follow-up, yesterday&apos;s new leads and this month&apos;s money. It is skipped on days with nothing to say. Comma separated, save settings first.</p>
+            <input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="tarun.s@lapizblue.com" />
+            <p className="muted small">{s.daily_email_last
+              ? (s.daily_email_last.sent ? `Last sent ${when(s.daily_email_last.at)}.` : `Last run ${when(s.daily_email_last.at)}: ${s.daily_email_last.error || s.daily_email_last.reason}`)
+              : 'Not sent yet.'} <a className="link small" href="/api/daily-email" target="_blank" rel="noreferrer">Preview today&apos;s email</a></p>
+            <div className="row-end"><button className="btn" disabled={testing} onClick={sendTest}>{testing ? 'Sending…' : 'Send a test now'}</button></div>
 
             <h3>How money is counted</h3>
             <p className="muted small">Invoices minus credit notes, before VAT, from the day the lead came in, with no end date. To stop counting a customer, open the lead in Sent to CRM and press Stop counting.</p>
@@ -917,6 +948,56 @@ const pct = (n, max) => (n ? Math.max(2, Math.round((n / max) * 100)) : 0);
 
 // The Reports tab. It only counts leads already sent to CRM, by the day the lead came in.
 // All the counting happens in /api/reports; this picks the period and shows the numbers.
+// Follow-ups: every lead that needs someone to act, grouped by why, oldest first. The same
+// lists go into the one daily email.
+const FOLLOW_HELP = {
+  waiting: 'Open Drafts, fill the missing fields and push them, or mark them Not a lead.',
+  check: 'Open Sent to CRM and answer Yes or No on the yellow box.',
+  no_quote: 'The salesman has not sent a quote yet. Ask them to call the customer.',
+  quote_open: 'A quote was sent but nothing invoiced since. Ask the salesman to chase it.',
+  not_found: 'Not set up as a customer in Books yet. Either still talking, or the lead went cold.',
+};
+
+function Followups({ onCount }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    api('/api/followups').then((j) => {
+      setData(j);
+      onCount(Object.keys(j.labels || {}).reduce((t, k) => t + (j[k] || []).length, 0));
+    }).catch((e) => setErr(e.message));
+  }, [onCount]);
+  if (err) return <div className="alert bad">{err}</div>;
+  if (!data) return <div className="loading">Loading…</div>;
+  const keys = Object.keys(data.labels).filter((k) => (data[k] || []).length);
+  if (!keys.length) return <div className="empty">Nothing needs a follow-up right now.</div>;
+  return (
+    <section className="list">
+      {keys.map((k) => (
+        <div className="card" key={k}>
+          <h3 className="rt-title">{data.labels[k]} <span className="side-count alarm inline">{data[k].length}</span></h3>
+          <p className="muted small">{FOLLOW_HELP[k]}</p>
+          <div className="rt-wrap">
+            <table className="rt">
+              <thead><tr><th>Company</th><th>Salesman</th><th className="num">Waiting</th>{k === 'quote_open' && <th className="num">Quote</th>}</tr></thead>
+              <tbody>
+                {data[k].map((x) => (
+                  <tr key={x.id}>
+                    <td>{x.company}{x.match ? <span className="muted small"> · Books: {x.match}</span> : null}</td>
+                    <td className="nowrap">{x.salesman || <span className="muted">none</span>}</td>
+                    <td className="num nowrap">{x.days} day{x.days === 1 ? '' : 's'}</td>
+                    {k === 'quote_open' && <td className="num nowrap">{x.quote} · {aed(x.amount)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 // The ROI page: what each salesman's leads turned into in Zoho Books. All counting is done on
 // the server; this only draws it.
 function Roi() {
@@ -1024,6 +1105,27 @@ function Roi() {
             </div>
           </div>
 
+          {r.spend && (
+            <div className="tiles three">
+              <div className="tile">
+                <span className="tile-k">Ad spend</span>
+                <span className="tile-v">{aed(r.spend.amount)}</span>
+                <span className="tile-s">typed in below, for this period</span>
+              </div>
+              <div className="tile">
+                <span className="tile-k">Return</span>
+                <span className="tile-v">{r.spend.times == null ? '–' : `${r.spend.times}x`}</span>
+                <span className="tile-s">money earned for every AED 1 spent</span>
+              </div>
+              <div className="tile">
+                <span className="tile-k">ROI</span>
+                <span className={`tile-v ${r.spend.percent < 0 ? 'neg' : ''}`}>{r.spend.percent == null ? '–' : `${r.spend.percent}%`}</span>
+                <span className="tile-s">(money earned minus spend) divided by spend</span>
+              </div>
+            </div>
+          )}
+          {!r.spend && <p className="muted small">Ad spend and ROI % are for the whole company, so they hide when one salesman or source is picked.</p>}
+
           {t.waiting > 0 && (
             <div className="alert warn">{t.waiting} lead{t.waiting === 1 ? ' is' : 's are'} waiting for a Yes or No in Sent to CRM. Their money is not counted until someone answers.</div>
           )}
@@ -1086,6 +1188,8 @@ function Roi() {
             </div>
           </div>
 
+          <AdSpend onChange={() => setF({ ...f })} />
+
           <div className="card">
             <h3 className="rt-title">Top leads</h3>
             {(r.topLeads || []).length === 0 ? <p className="muted">No lead earned money in this period yet.</p> : (
@@ -1110,6 +1214,66 @@ function Roi() {
         </>
       )}
     </section>
+  );
+}
+
+// Ad spend per month and channel, typed in by hand. Saving the same month and channel again
+// replaces the amount, so a mistake is fixed by typing it again.
+function AdSpend({ onChange }) {
+  const [rows, setRows] = useState([]);
+  const [channels, setChannels] = useState([]);
+  const [form, setForm] = useState({ month: dubaiToday().slice(0, 7), channel: '', amount: '' });
+  const [msg, setMsg] = useState(null);
+  const load = useCallback(() => api('/api/spend').then((j) => { setRows(j.rows || []); setChannels(j.channels || []); }).catch((e) => setMsg({ bad: true, text: e.message })), []);
+  useEffect(() => { load(); }, [load]);
+
+  async function add() {
+    setMsg(null);
+    try {
+      await api('/api/spend', { method: 'POST', body: JSON.stringify(form) });
+      setForm({ ...form, amount: '' });
+      await load(); onChange();
+    } catch (e) { setMsg({ bad: true, text: e.message }); }
+  }
+  async function remove(id) {
+    if (!confirm('Remove this ad spend line?')) return;
+    try { await api(`/api/spend?id=${id}`, { method: 'DELETE' }); await load(); onChange(); } catch (e) { setMsg({ bad: true, text: e.message }); }
+  }
+
+  return (
+    <div className="card">
+      <h3 className="rt-title">Ad spend</h3>
+      <p className="muted small">What was spent on ads each month, in AED. Typing the same month and channel again replaces it.</p>
+      <div className="rrow">
+        <label>Month<input type="month" value={form.month} onChange={(e) => setForm({ ...form, month: e.target.value })} /></label>
+        <label>Where
+          <select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })}>
+            <option value="">Pick one</option>
+            {channels.map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </label>
+        <label>Amount (AED)<input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="5000" /></label>
+        <button className="btn primary" disabled={!form.month || !form.channel || form.amount === ''} onClick={add}>Save</button>
+      </div>
+      {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'} small`}>{msg.text}</div>}
+      {rows.length > 0 && (
+        <div className="rt-wrap">
+          <table className="rt">
+            <thead><tr><th>Month</th><th>Where</th><th className="num">AED</th><th /></tr></thead>
+            <tbody>
+              {rows.map((x) => (
+                <tr key={x.id}>
+                  <td className="nowrap">{monthName(x.month)}</td>
+                  <td>{x.channel}</td>
+                  <td className="num">{Number(x.amount).toLocaleString('en-AE')}</td>
+                  <td className="num"><button className="link small danger-link" onClick={() => remove(x.id)}>Remove</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 

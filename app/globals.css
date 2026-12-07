@@ -482,3 +482,10 @@ input[type="checkbox"] { accent-color: #5f8bff; }
   .tile.main .tile-v { font-size: 26px; }
   .rrow label { flex: 1 1 100%; }
 }
+
+/* ---------- follow-ups and ad spend ---------- */
+.side-count.alarm { background: rgba(255, 110, 110, 0.22); color: #ffb3b3; }
+.side-count.inline { margin-left: 8px; font-size: 12px; vertical-align: middle; }
+.tiles.three { grid-template-columns: repeat(3, 1fr); }
+.tile-v.neg { color: var(--red); }
+@media (max-width: 900px) { .tiles.three { grid-template-columns: 1fr; } }

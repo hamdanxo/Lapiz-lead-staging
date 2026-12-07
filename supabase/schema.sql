@@ -178,3 +178,17 @@ create table if not exists wa_history (
   payload jsonb not null
 );
 alter table wa_history enable row level security;
+
+-- Update 2026-12-07: ad spend per month and channel, typed in on the ROI page, to show the
+-- return on what was spent. One line per month and channel.
+create table if not exists ad_spend (
+  id uuid primary key default gen_random_uuid(),
+  month text not null check (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  channel text not null,
+  amount numeric(14,2) not null default 0 check (amount >= 0),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (month, channel)
+);
+alter table ad_spend enable row level security;

@@ -44,6 +44,8 @@ export async function GET() {
     contacts: await contactsInfo(),
     history: await historyInfo(),
     books_sync: await syncState(),
+    report_emails: await getSetting('report_emails', []),
+    daily_email_last: await getSetting('daily_email_last', null),
   });
 }
 
@@ -55,6 +57,12 @@ export async function POST(req) {
   if (Array.isArray(b.rotation_ids)) await setSetting('rotation', { ids: b.rotation_ids, next: 0 });
   if (Array.isArray(b.keywords)) await setSetting('keywords', b.keywords.map((k) => String(k).trim().toLowerCase()).filter(Boolean));
   if (Array.isArray(b.mayur_numbers)) await setSetting('mayur_numbers', onlyDigits(b.mayur_numbers));
+  if (Array.isArray(b.report_emails)) {
+    const list = b.report_emails.map((e) => String(e).trim().toLowerCase()).filter(Boolean);
+    const bad = list.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    if (bad) return json({ error: `"${bad}" does not look like an email address.` }, 400);
+    await setSetting('report_emails', list.slice(0, 10));
+  }
   if (Array.isArray(b.ignore_numbers)) await setSetting('ignore_numbers', onlyDigits(b.ignore_numbers));
   return json({ ok: true });
 }
