@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, getSetting } from '@/lib/db';
 import { digits } from '@/lib/text';
 import { insertDraft } from '@/lib/drafts';
-import { webhookAuthorized, messageText, planMessage, parseStateSync } from '@/lib/whatsapp';
+import { webhookAuthorized, messageText, planMessage, parseStateSync, historyStats } from '@/lib/whatsapp';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,8 +43,14 @@ export async function POST(req) {
         try { await syncContacts(v); } catch (e) { console.error('whatsapp contact sync failed', e.message); }
         continue;
       }
-      // Coexistence also sends the staff's own replies (smb_message_echoes) and old chats
-      // (history). Only real incoming messages count.
+      // Old chats, sent once after connecting. Meta and Dualhook keep no copy, so each chunk is
+      // saved as it arrives and set aside; it never becomes a lead by itself.
+      if (change.field === 'history') {
+        try { await saveHistory(v); } catch (e) { console.error('whatsapp history save failed', e.message); }
+        continue;
+      }
+      // Coexistence also sends the staff's own replies (smb_message_echoes). Only real incoming
+      // messages count.
       if (change.field !== 'messages') continue;
       const names = Object.fromEntries((v.contacts || []).map((c) => [c.wa_id, c.profile && c.profile.name]));
       for (const m of v.messages || []) {
@@ -151,4 +157,11 @@ async function syncContacts(v) {
     const { error } = await db().from('wa_contacts').delete().in('phone', remove.map((c) => c.phone));
     if (error) throw new Error(error.message);
   }
+}
+
+async function saveHistory(v) {
+  const rows = (v.history || []).map((h) => ({ ...historyStats(h), payload: h }));
+  if (!rows.length) return;
+  const { error } = await db().from('wa_history').insert(rows);
+  if (error) throw new Error(error.message);
 }

@@ -162,3 +162,19 @@ create table if not exists wa_seen (
   created_at timestamptz not null default now()
 );
 alter table wa_seen enable row level security;
+
+-- Update 2026-12-07: old WhatsApp chats (history webhook), saved aside exactly as Meta sends
+-- them, once, right after connecting. Nobody keeps a second copy, so this is the only one.
+-- They never become leads by themselves.
+create table if not exists wa_history (
+  id bigserial primary key,
+  received_at timestamptz not null default now(),
+  phase int,            -- 0 = first day, 1 = up to 90 days back, 2 = 90 to 180 days back
+  chunk_order int,
+  progress int,         -- 100 = that phase is complete
+  threads int not null default 0,
+  messages int not null default 0,
+  error text,           -- e.g. 2593109 when the phone chose not to share
+  payload jsonb not null
+);
+alter table wa_history enable row level security;

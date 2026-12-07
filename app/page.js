@@ -801,6 +801,10 @@ function Settings({ meta, salesmen, onClose }) {
                 ? `${s.contacts.count} known contacts, last synced ${when(s.contacts.updated_at)}.`
                 : 'no contacts synced yet.'}</p>
             <input value={ignore} onChange={(e) => setIgnore(e.target.value)} placeholder="9715..., 9715..." />
+            <p className="muted small">Old chats (sent once by Meta after connecting, kept aside, never turned into leads by themselves): {
+              !s.history || !s.history.chunks ? 'none received yet.'
+                : s.history.error && !s.history.messages ? `not shared (${s.history.error}).`
+                : `${s.history.messages} messages in ${s.history.threads} chats, saved in ${s.history.chunks} parts${s.history.phases_done && s.history.phases_done.length === 3 ? ', complete' : ', still arriving'}.`}</p>
 
             <h3>How money is counted</h3>
             <p className="muted small">Invoices minus credit notes, before VAT, from the day the lead came in, with no end date. To stop counting a customer, open the lead in Sent to CRM and press Stop counting.</p>

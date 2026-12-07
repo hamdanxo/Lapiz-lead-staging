@@ -15,6 +15,25 @@ async function contactsInfo() {
   } catch { return { count: 0, updated_at: null }; }
 }
 
+// Old chats saved from the history webhook: how many chunks, messages and chats, and whether
+// each phase finished.
+async function historyInfo() {
+  try {
+    const { data } = await db().from('wa_history').select('phase, progress, threads, messages, error, received_at').order('received_at', { ascending: true }).limit(5000);
+    const rows = data || [];
+    if (!rows.length) return { chunks: 0 };
+    const done = [...new Set(rows.filter((r) => r.progress === 100).map((r) => r.phase))].sort();
+    return {
+      chunks: rows.length,
+      threads: rows.reduce((t, r) => t + (r.threads || 0), 0),
+      messages: rows.reduce((t, r) => t + (r.messages || 0), 0),
+      phases_done: done,
+      error: (rows.find((r) => r.error) || {}).error || null,
+      last_at: rows[rows.length - 1].received_at,
+    };
+  } catch { return { chunks: 0 }; }
+}
+
 export async function GET() {
   const auth = await requireUser(); if (auth.error) return auth.error;
   return json({
@@ -23,6 +42,7 @@ export async function GET() {
     mayur_numbers: await getSetting('mayur_numbers', []),
     ignore_numbers: await getSetting('ignore_numbers', []),
     contacts: await contactsInfo(),
+    history: await historyInfo(),
     books_sync: await syncState(),
   });
 }

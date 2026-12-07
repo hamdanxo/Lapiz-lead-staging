@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { webhookAuthorized, messageText, planMessage, parseStateSync } from '../lib/whatsapp.js';
+import { webhookAuthorized, messageText, planMessage, parseStateSync, historyStats } from '../lib/whatsapp.js';
 
 const cfg = { mayurNumbers: ['971564221423'], keywords: ['need', 'quotation', 'epoxy'], ignoreNumbers: ['971501111111', '0502222222'] };
 const filtered = { id: 'f1', status: 'filtered' };
@@ -87,4 +87,24 @@ test('message text from each kind of message', () => {
   assert.equal(messageText({ type: 'button', button: { text: 'Yes' } }), 'Yes');
   assert.equal(messageText({ type: 'audio' }), '[audio message]');
   assert.equal(messageText({}), '[unknown message]');
+});
+
+// ---------- old chats (history webhook) ----------
+
+test('a history chunk is counted, not turned into leads', () => {
+  const chunk = {
+    metadata: { phase: 1, chunk_order: 2, progress: 55 },
+    threads: [
+      { id: 't1', context: { wa_id: '971501234567' }, messages: [{ id: 'a', from: '971501234567', type: 'text', text: { body: 'need 50 bags' } }, { id: 'b' }] },
+      { id: 't2', context: { wa_id: '971559876543' }, messages: [{ id: 'c' }] },
+    ],
+  };
+  assert.deepEqual(historyStats(chunk), { phase: 1, chunk_order: 2, progress: 55, threads: 2, messages: 3, error: null });
+});
+
+test('history declined by the phone is recorded as an error, with nothing in it', () => {
+  const s = historyStats({ errors: [{ code: 2593109, title: 'History sync declined' }] });
+  assert.equal(s.messages, 0);
+  assert.equal(s.threads, 0);
+  assert.equal(s.error, '2593109 History sync declined');
 });
