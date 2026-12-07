@@ -1,3 +1,7 @@
 {
-  "regions": ["bom1"]
+  "regions": ["bom1"],
+  "crons": [
+    { "path": "/api/books-sync", "schedule": "0 22 * * *" },
+    { "path": "/api/daily-email", "schedule": "41 4 * * *" }
+  ]
 }

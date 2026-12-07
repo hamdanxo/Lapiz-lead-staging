@@ -26,9 +26,19 @@ Only Tarun and Hamdan log into the main app. One shared 6-digit code (`APP_PIN`)
 | **Email** | **Fetch leads** reads the newest 30 emails in Tarun's Zoho Mail "Leads" folder. Body becomes the raw text, attachments are copied in, a TRN is read out of PDFs (trade licence / VAT certificate). | Live |
 | **Counter** | Staff fill the form at `/counter` after entering `COUNTER_PIN`. Company, category and "potential" are required; phone must be a UAE number; TRN must be 15 digits. | Live |
 | **Mayur** | WhatsApp message to the company number from one of Mayur's numbers (Settings → Mayur's numbers) that contains `/lead` (also `#lead`). Anything else he sends in the next 10 minutes is appended to that lead. His normal chat is never stored. | Going live Oct 2026 via Meta coexistence (Dualhook trial) |
-| **WhatsApp** | Message to the company number from anyone else. Becomes a draft only if it contains a keyword from Settings (need, bags, mapei…). Otherwise it goes to **Filtered out**, where it can be moved to Drafts by hand. Replies the staff send from the phone are ignored. | Going live Oct 2026 via Meta coexistence (Dualhook trial) |
+| **WhatsApp** | Message to the company number from anyone else. See the WhatsApp rules below. | Going live Oct 2026 via Meta coexistence (Dualhook trial) |
 
-The company WhatsApp number stays on the staff phone (WhatsApp Business app) and keeps working as before; Meta simply also sends a copy of every incoming message to the app. Expect ordinary customer chatter to pile up in **Filtered out**; that is by design, and an "ignore these numbers" setting is a possible follow-up if it gets noisy.
+The company WhatsApp number stays on the staff phone (WhatsApp Business app) and keeps working as before; Meta simply also sends a copy of every incoming message to the app.
+
+### WhatsApp rules (non-Mayur numbers)
+
+1. **Known people are never saved.** Two sources: anyone saved in the staff phone's WhatsApp contacts (Meta syncs them to the app, table `wa_contacts`), and anyone on **Settings → Ignore these numbers**. Mayur's numbers are checked first and always work as above.
+2. **Any other number is a potential lead.** Its first message creates one entry, in **Filtered out** (or straight in **Drafts** if it already contains a keyword).
+3. **One entry per number.** While that number has an open entry (Drafts or Filtered out, not pushed or deleted) with a message in the last 7 days, new messages are added to it instead of creating another. The AI pre-fill runs again on the next Fetch.
+4. **A keyword promotes it.** When any message from that number contains a keyword from Settings, its entry moves from Filtered out to Drafts automatically.
+5. Replies the staff send from the phone, old chat history and Meta's retries never create or change entries.
+
+Contact sync detail: Meta only sends the phone's contacts after the partner (Dualhook) triggers the first sync, within 24 hours of connecting; after that, additions and removals arrive on their own. Until the first sync, only the manual ignore list applies.
 
 The source can be changed on a draft (e.g. an email that was really from Mayur).
 
@@ -53,7 +63,7 @@ Push creates a Zoho CRM Lead with: Company, Last Name (contact or company), Lead
 
 - **Drafts**: waiting for review. Select all ready → push together.
 - **Filtered out**: WhatsApp messages without a keyword, or anything parked there by hand. "Move to Drafts" if one was real.
-- **Sent to CRM**: everything pushed, with "Open in CRM". Can be recalled (see below) or removed from the list (the CRM lead is untouched).
+- **Sent to CRM**: everything pushed, with "Open in CRM". Shows the Books customer question and what the lead earned (see below). Can be recalled (see below) or removed from the list (the CRM lead is untouched).
 - **Reports**: how many leads actually reached the CRM, by period, salesman, brand and source. Read-only.
 
 All three lead lists have a **Newest first / Oldest first** toggle above them. Drafts and Filtered out sort by the date the lead came in; Sent to CRM sorts by the date it was sent.
@@ -68,6 +78,44 @@ Counts **only leads that were pushed to Zoho CRM**, by the date the lead came in
 - **What it shows**: one total, a table by salesman (count and share %), a table by brand, a table by month with empty months left in so a quiet month is visible, and the matching leads underneath (date in, date sent, company, salesman, brands, source), newest first. The table shows the newest 200; **Export CSV** gives every lead in the filtered period.
 - One lead can carry several brands, so the brand counts add up to more than the total. The screen says so.
 - A lead whose salesman or brand is missing is grouped as "No salesman" / "No brand" and cannot be clicked as a filter.
+
+## What a lead earned (Zoho Books)
+
+The point of this part is to answer "did that lead turn into money?" without anybody typing anything into a spreadsheet. **Zoho Books is read only** — the app copies out of it every night and never writes, edits or deletes anything there.
+
+Every night at 2am Dubai time the app:
+
+1. Copies all customers from both Books organisations — `719219457` (Dubai and Sharjah) and `791250515` (Abu Dhabi).
+2. Tries to match each lead that was **sent to CRM** to one of those customers, best signal first: **same TRN → same phone → same email → a close company name** ("ABC Trading LLC" and "A.B.C Trading" count as the same).
+3. For the matches a person has confirmed, copies that customer's quotes, invoices and credit notes dated from the lead date onwards, with their line items (item, quantity, rate).
+
+### The Yes / No question
+
+A match the app found is only a **suggestion**. The lead card in **Sent to CRM** asks "Same customer as X in Books?" with **Yes** and **No**, and says which signal it used.
+
+- **Yes** confirms it. The documents are pulled on the next run (or press **Sync now** in Settings).
+- **No** means it is the wrong customer. That customer is remembered as wrong so the same one is never suggested again, and the app looks for a different one the next night.
+- **Only confirmed matches count.** A suggestion shows no money.
+- A lead that matched nobody is tried again every night, because the customer may only be created in Books later.
+
+### How the money is worked out
+
+- **Revenue before VAT: invoices minus credit notes.** Nothing else. There is deliberately **no profit figure**, even though Books returns one.
+- **Quotes are not money.** They are shown separately ("3 quotes worth AED 20,000") and never added to the revenue.
+- **Draft and cancelled (void) documents are ignored.**
+- **No end date.** A document counts from the day the lead came in, for ever, until someone opens the lead in Sent to CRM and presses **Stop counting** (that day still counts). **Start counting again** undoes it. If the same customer came in as two leads, each invoice counts once, for the newer lead dated on or before it.
+- **Ad spend** is typed in on the ROI page per month and channel (Google Ads, Meta, Other). For the period on screen the page shows the spend (a part month gets its share day by day), the return (money earned per AED 1 spent) and ROI % ((money minus spend) divided by spend). Hidden when the page is narrowed to one salesman or source, because spend is company wide.
+- **Follow-ups** (sidebar, red number) lists leads that need someone to act: in Drafts for more than a day; found in Books and waiting for Yes or No; sent to CRM and matched but no quote after 7 days; a quote 14 days old with nothing invoiced since; sent to CRM 14 days ago and still not a Books customer. Stopped leads are left out.
+- **One daily email** at 8:41am Dubai to the addresses in Settings, Daily email: yesterday's new and sent leads, this month's money, and the follow-up lists. Skipped on days with nothing to say. Sent from the connected Zoho Mail inbox, which needs the send permission (reconnect Zoho Mail once).
+- **The ROI page** shows, for a period: money earned (by invoice date), leads in and how many bought (by the day the lead came in), money per lead, a salesman scorecard, money by month, by brand (a lead's money split equally between its brands) and by source, and the top leads.
+- **The credit always goes to the lead's salesman.** If Books invoiced the work under a different salesperson, the card says "Invoiced under X. The lead still counts for *the lead's salesman*." The money does not move.
+- **Existing customers count fully.** If the customer had already bought from Lapiz before the lead arrived, the lead is marked internally as an existing customer, but its revenue is **not** split, shared or reduced. The marker is hidden; it is only there in case the rule changes later.
+
+### What takes a few weeks to warm up
+
+Books only returns a customer's TRN on a one-customer-at-a-time call, and there are thousands of customers, so the app fills those in 250 a night rather than hammering the API. Until a customer's TRN has been read, that lead can still match on phone, email or name — the TRN just is not available as the first choice yet. In practice many Books customers have no TRN filled in at all, so phone and name do most of the work.
+
+A customer who exists in **both** organisations is treated as one customer and the Dubai org is used, so revenue booked in the Abu Dhabi org against the same name is not added in. Worth knowing if a lead looks lower than expected.
 
 ## Moving leads between tabs
 
@@ -92,16 +140,20 @@ Pushing is never a "move": it always goes through Push to CRM, which checks the 
 
 - Zoho CRM connection (Self Client made while logged in as Adil).
 - Zoho Mail connection (Self Client made while logged in as Tarun).
+- Zoho Books connection, read only (reuses the CRM Self Client's ID and secret).
 - Round-robin salesmen.
 - WhatsApp keywords.
 - Mayur's WhatsApp numbers.
+- Stop counting per lead (no global window).
+- **Sync now** for the Books copy, with when it last finished and what it did (customers copied, leads matched, documents pulled, problems).
 
 ## Business rules worth remembering
 
 - Products `Elevator, Forbo, Innobit, Tiles, Mosaics` exist in the CRM for old leads but are hidden in the app (`HIDDEN_PRODUCTS` in `lib/zoho.js`).
 - UAE phone numbers are stored as `+9715XXXXXXXX` / `+9714XXXXXXX`.
 - One shared login means "pushed by" always reads "Lead app". Per-person logins are a possible future change, not a current need.
-- Nothing fetches automatically; someone presses **Fetch leads**. (A scheduled fetch is a candidate improvement.)
+- Nothing fetches automatically; someone presses **Fetch leads**. (A scheduled fetch is a candidate improvement.) The **Books** copy is the one thing that does run on a schedule, nightly at 2am Dubai.
+- Zoho Books is **read only, always**. The app has read-only scopes and makes only GET requests. Nothing it does can change a customer, an invoice or anything else in Books.
 
 ## Not in scope / dropped
 

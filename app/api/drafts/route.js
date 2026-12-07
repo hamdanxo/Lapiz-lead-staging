@@ -2,6 +2,9 @@ import { db } from '@/lib/db';
 import { requireUser, json } from '@/lib/auth';
 import { docsWithLinks } from '@/lib/docs';
 import { moveDraft } from '@/lib/drafts';
+import { answerMatch, setStopped } from '@/lib/books-sync';
+import { moneyFor } from '@/lib/roi-data';
+import { leadMoney } from '@/lib/roi';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +24,17 @@ export async function GET(req) {
   if (list.error) return json({ error: list.error.message }, 500);
   const drafts = list.data || [];
   const docs = await docsWithLinks(drafts.map((d) => d.id)).catch(() => []);
-  return json({ drafts, docs, counts: { draft: c1.count || 0, filtered: c2.count || 0, pushed: c3.count || 0 } });
+  const money = status === 'pushed' ? await leadMoneyFor(drafts).catch(() => ({})) : {};
+  return json({ drafts, docs, money, counts: { draft: c1.count || 0, filtered: c2.count || 0, pushed: c3.count || 0 } });
+}
+
+// What each lead on screen has earned so far, counted here so the browser never adds up money.
+// Each document counts once, for one lead, and not after a person stopped that lead.
+async function leadMoneyFor(drafts) {
+  const owned = await moneyFor(drafts);
+  const out = {};
+  for (const d of drafts) if (owned[d.id]) out[d.id] = leadMoney(owned[d.id]);
+  return out;
 }
 
 // Save edits, or change status:
@@ -30,9 +43,22 @@ export async function GET(req) {
 //   { ids: [...], action: 'move', to: 'draft' | 'filtered' }   move between tabs; from Sent to CRM = recall
 //   { id, action: 'restore' }                    old name for move to draft
 //   { ids: [...], action: 'remove_sent' }        hide pushed leads from the list, CRM untouched
+//   { id, action: 'books_match', yes: true }     answer "same customer as X in Books?"
+//   { id, action: 'books_stop', stop: true }     stop (or restart) counting money for this lead
 export async function PATCH(req) {
   const auth = await requireUser(); if (auth.error) return auth.error;
   const body = await req.json();
+
+  // Yes confirms the Books customer, No sends the lead back to be matched again tonight.
+  if (body.action === 'books_stop') {
+    const r = await setStopped(body.id, !!body.stop);
+    return r.ok ? json({ ok: true }) : json({ error: r.error }, 400);
+  }
+
+  if (body.action === 'books_match') {
+    const r = await answerMatch(body.id, !!body.yes);
+    return r.ok ? json({ ok: true }) : json({ error: r.error }, 400);
+  }
 
   if (body.action === 'move' || body.action === 'restore') {
     const to = body.action === 'restore' ? 'draft' : body.to;
