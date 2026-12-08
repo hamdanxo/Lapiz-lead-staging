@@ -6,7 +6,7 @@
 2. Press **Fetch leads**. Read the green/red notice: how many new emails, how many AI pre-filled, any problems.
 3. On each draft: fix red fields, check the yellow duplicate warning, pick/confirm the salesman, tick products, add documents if needed.
 4. **Push to CRM** per lead, or tick several ready ones and push together.
-5. **Filtered out** tab: skim WhatsApp messages that had no keyword; **Move to Drafts** if one was real.
+5. **Not a lead** tab: skim WhatsApp messages that had no keyword; **It is a lead** if one was real.
 6. **Sent to CRM** tab: "Open in CRM" to verify; remove from the list when done.
 7. **Reports** tab: how many leads reached the CRM this week/month, by salesman, brand and source. Export CSV for Excel.
 8. **Sent to CRM** tab, Books questions: where a card asks "Same customer as X in Books?", press **Yes** or **No**. Yes makes the lead's invoices show up as money the next night; No sends it looking for a different customer. Nothing is written back to Books either way.
@@ -157,10 +157,10 @@ Minimum manual pass on the preview or live URL:
 3. Edit a field on a draft, reload the page, the edit stuck.
 4. Drop a small PDF on a draft, it appears with a link; remove it.
 5. Push one obviously fake test lead, "Open in CRM" works, then delete it in Zoho CRM and remove from the Sent list.
-6. `/counter` with the PIN: save a lead, it appears in Drafts with source Counter.
-7. Recall round-trip: push a fake test lead, **Recall to Drafts** → it is back in Drafts with no CRM link and the lead sits in Zoho's Recycle Bin; push again → new CRM lead with the documents re-attached. Then Delete it in the app.
+6. `/counter` with the PIN: save a lead, it appears in New leads with source Counter.
+7. Recall round-trip: push a fake test lead, **Recall to New leads** → it is back in New leads with no CRM link and the lead sits in Zoho's Recycle Bin; push again → new CRM lead with the documents re-attached. Then Delete it in the app.
 8. Reports: pick This month, then All time; the total and the by-month table change. Click a salesman row, the filter is applied and the lead list shrinks. Export CSV opens in Excel with the same number of rows as the total.
-9. WhatsApp (once connected): Mayur sends `/lead TEST …` → Mayur draft; a message with a keyword from another phone → WhatsApp draft; `hello` → Filtered out; a staff reply from the phone → nothing. Delete the test drafts.
+9. WhatsApp (once connected): Mayur sends `/lead TEST …` → Mayur draft; a message with a keyword from another phone → WhatsApp draft; `hello` → Not a lead; a staff reply from the phone → nothing. Delete the test drafts.
 10. Books: Settings → Zoho Books shows **Connected**; press **Sync now** and the figures appear (customers copied, leads matched, documents pulled, 0 problems). In **Sent to CRM**, a lead with a real customer asks "Same customer as X in Books?" — press **Yes**, **Sync now** again, and the green money line appears with the revenue before VAT. Press **No** on another lead and check it is not suggested again on the next sync. **Nothing in Books should change** — check one of the invoices it read is untouched.
 
 ## 10. Roadmap (as of December 2026)

@@ -4,13 +4,20 @@ import { supabaseBrowser } from '@/lib/supabase-browser';
 
 const CRM_LEAD_URL = 'https://crm.zoho.com/crm/org719219149/tab/Leads/';
 const TABS = [
-  { key: 'draft', label: 'Drafts', icon: 'inbox', title: 'New leads', sub: 'Click a lead to check it. Push it when it says Ready.' },
-  { key: 'filtered', label: 'Not a lead', icon: 'filter', title: 'Not a lead', sub: 'Messages that are not leads.' },
-  { key: 'pushed', label: 'Sent to CRM', icon: 'send', title: 'Sent to CRM', sub: 'Leads in Zoho CRM and what each one earned.' },
-  { key: 'followups', label: 'Follow-ups', icon: 'bell', title: 'Follow-ups', sub: 'Leads that need someone to act, oldest first.' },
-  { key: 'roi', label: 'ROI', icon: 'money', title: 'Return on leads', sub: 'Money each salesman made from the leads we gave them.' },
-  { key: 'reports', label: 'Reports', icon: 'chart', title: 'Reports', sub: 'Leads by period, salesman, brand and source.' },
+  { key: 'draft', label: 'New leads', short: 'New', icon: 'inbox', title: 'New leads', sub: 'Tap a lead to check it. Push it to Zoho CRM when it says Ready.' },
+  { key: 'filtered', label: 'Not a lead', short: 'Not lead', icon: 'filter', title: 'Not a lead', sub: 'Messages that did not look like a lead. Tap "It is a lead" if one was real.' },
+  { key: 'pushed', label: 'Sent to CRM', short: 'Sent', icon: 'send', title: 'Sent to CRM', sub: 'Leads already in Zoho CRM, and the money each one has made in Books.' },
+  { key: 'followups', label: 'Follow-ups', short: 'Follow-up', icon: 'bell', title: 'Follow-ups', sub: 'Leads that need someone to act, oldest first.' },
+  { key: 'roi', label: 'ROI', short: 'ROI', icon: 'money', title: 'Return on leads', sub: 'Money each salesman made from the leads we gave them.' },
+  { key: 'reports', label: 'Reports', short: 'Reports', icon: 'chart', title: 'Reports', sub: 'How many leads went to CRM, by period, salesman, brand and source.' },
 ];
+
+// Phone numbers are saved as digits only (971501234567); show them the way people read them.
+function showPhone(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('971')) return `+971 ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8)}`;
+  return p ? (String(p).startsWith('+') ? p : `+${d}`) : '';
+}
 const SOURCES = ['Mayur', 'WhatsApp', 'Email', 'Counter'];
 const PERIODS = [
   { key: 'week', label: 'This week' },
@@ -29,6 +36,14 @@ function missing(d) {
   if (!d.customer_category) m.push('customer_category');
   if (!d.products || !d.products.length) m.push('products');
   return m;
+}
+
+// A whole row opens and closes its details by click, tap, Enter or Space.
+function rowProps(toggle, open) {
+  return {
+    onClick: toggle, role: 'button', tabIndex: 0, 'aria-expanded': open,
+    onKeyDown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); toggle(); } },
+  };
 }
 
 function when(ts) {
@@ -149,7 +164,7 @@ export default function Home() {
       const ok = results.filter((r) => r.ok).length;
       const bad = results.filter((r) => !r.ok);
       await load();
-      const where = to === 'draft' ? 'Drafts' : 'Not a lead';
+      const where = to === 'draft' ? 'New leads' : 'Not a lead';
       setNotice({
         bad: bad.length > 0,
         text: `${ok} moved to ${where}.${bad.length ? ` ${bad.length} not moved: ${bad.map((b) => b.error).join(' | ')}` : ''}`,
@@ -158,7 +173,7 @@ export default function Home() {
   }
 
   const recallText = (n, name) =>
-    `Recall ${n === 1 ? `"${name}"` : `${n} leads`}? This deletes ${n === 1 ? 'the lead' : 'them'} from Zoho CRM (Zoho keeps deleted leads in its Recycle Bin for 60 days) and brings ${n === 1 ? 'it' : 'them'} back here so you can fix and push again. Emails Zoho already sent to the salesman cannot be undone.`;
+    `Recall ${n === 1 ? `"${name}"` : `${n} leads`}? This deletes ${n === 1 ? 'the lead' : 'them'} from Zoho CRM (Zoho keeps deleted leads in its Recycle Bin for 60 days) and brings ${n === 1 ? 'it' : 'them'} back here so you can fix it and push again. Emails Zoho already sent to the salesman cannot be undone.`;
 
   async function push(ids) {
     if (!ids.length) return;
@@ -190,6 +205,8 @@ export default function Home() {
     } catch (e) { setDrafts(before); setNotice({ bad: true, text: e.message }); }
   }
 
+  const closeSettings = useCallback(() => { setShowSettings(false); loadMeta(true); }, [loadMeta]);
+
   async function signOut() {
     await fetch('/api/logout', { method: 'POST' }).catch(() => {});
     window.location.href = '/login';
@@ -203,14 +220,16 @@ export default function Home() {
   const current = TABS.find((t) => t.key === tab) || TABS[0];
 
   return (
+    <>
     <div className="shell">
       <aside className="side">
         <div className="side-brand"><img src="/lapiz-logo-white.svg" alt="Lapiz Blue" className="logo" /></div>
         <nav className="side-nav">
           {TABS.map((t) => (
-            <button key={t.key} className={`side-item ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
+            <button key={t.key} className={`side-item ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)} aria-label={t.label} aria-current={tab === t.key ? 'page' : undefined}>
               <span className="side-icon"><Icon name={t.icon} /></span>
               <span className="side-label">{t.label}</span>
+              <span className="side-short" aria-hidden="true">{t.short}</span>
               {t.key === 'followups' ? (followCount ? <span className="side-count alarm">{followCount}</span> : null)
                 : t.key !== 'reports' && t.key !== 'roi' && counts[t.key] ? <span className="side-count">{counts[t.key]}</span> : null}
             </button>
@@ -229,8 +248,15 @@ export default function Home() {
       <div className="main">
         <header className="topbar">
           <div className="crumbs"><span>Lead Staging</span><span className="crumb-sep">/</span><span className="crumb-on">{current.label}</span></div>
+          <img src="/lapiz-logo-white.svg" alt="Lapiz Blue" className="logo top-logo" />
           <div className="top-right">
             <span className="today-pill"><Icon name="calendar" /> {new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: '2-digit', month: 'short' })}</span>
+            {tab === 'draft' && (
+              <button className="btn primary glow" onClick={fetchLeads} disabled={!!busy} title="Check the Leads email folder and let AI fill in new leads">
+                {busy === 'fetch' ? 'Fetching…' : 'Fetch leads'}
+              </button>
+            )}
+            <button className="icon-btn top-only-phone" onClick={() => setShowSettings(true)} aria-label="Settings"><Icon name="settings" /></button>
           </div>
         </header>
 
@@ -266,14 +292,15 @@ export default function Home() {
                         <span className={`fdot ${s}`} />{s} {drafts.filter((d) => d.source === s).length}
                       </button>
                     ))}
+                  </div>
+                  <div className="filters">
                     {tab === 'draft' && ready.length > 0 && !selected.size && (
-                      <button className="fchip icon" onClick={() => setSelected(new Set(ready.map((d) => d.id)))}>Select ready ({ready.length})</button>
+                      <button className="fchip icon" onClick={() => setSelected(new Set(ready.map((d) => d.id)))}>Select all ready ({ready.length})</button>
                     )}
                     <button className="fchip icon" title="Change the order" onClick={() => setSort(sort === 'new' ? 'old' : 'new')}>
-                      <Icon name="sort" /> {sort === 'new' ? 'Newest' : 'Oldest'}
+                      <Icon name="sort" /> {sort === 'new' ? 'Newest first' : 'Oldest first'}
                     </button>
                   </div>
-                  <button className="btn primary glow" onClick={fetchLeads} disabled={!!busy}>{busy === 'fetch' ? 'Fetching…' : 'Fetch leads'}</button>
                 </div>
 
                 {tab === 'draft' && selected.size > 0 && (
@@ -300,7 +327,7 @@ export default function Home() {
                     </label>
                     <span className="bulk-btns">
                       <button className="btn" disabled={!selected.size} onClick={() => move([...selected], 'draft', recallText(selected.size))}>
-                        {`Recall ${selected.size || ''} to Drafts`}
+                        {`Recall ${selected.size || ''} to New leads`}
                       </button>
                       <button className="btn danger" disabled={!selected.size} onClick={() => removeSent([...selected])}>
                         {`Remove ${selected.size || ''} from list`}
@@ -344,20 +371,22 @@ export default function Home() {
         </div>
       </div>
 
-      {showSettings && <Settings meta={meta} salesmen={salesmen} onClose={() => { setShowSettings(false); loadMeta(true); }} />}
     </div>
+    {/* outside the glass frame: its blur would pin the drawer to the frame instead of the screen */}
+    {showSettings && <Settings meta={meta} salesmen={salesmen} onClose={closeSettings} />}
+    </>
   );
 }
 
 // A message that did not look like a lead: who sent it and the start of what they said.
-// Click to read all of it; one button sends it to Drafts if it was real after all.
+// Click to read all of it; one button sends it to New leads if it was real after all.
 function FilteredRow({ d, onMove }) {
   const [open, setOpen] = useState(false);
-  const who = d.contact_name || (d.sender ? (d.source === 'Email' ? d.sender : `+${d.sender}`) : 'Unknown sender');
+  const who = d.contact_name || (d.sender ? (d.source === 'Email' ? d.sender : showPhone(d.sender)) : 'Unknown sender');
   const first = String(d.raw_text || '').replace(/\s+/g, ' ').trim();
   return (
     <div className={`card lead ${open ? 'open' : ''}`}>
-      <div className="row" onClick={() => setOpen(!open)}>
+      <div className="row" {...rowProps(() => setOpen(!open), open)}>
         <div className="row-main">
           <div className="row-title">{who}</div>
           <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source} · {first.slice(0, 90) || 'No text'}</div>
@@ -397,7 +426,7 @@ function SideSummary({ tab, counts, drafts, ready, money }) {
   let title, rows;
   if (tab === 'draft') {
     title = 'Waiting for you';
-    rows = [['In Drafts', counts.draft || 0], ['Ready to push', ready], ['Missing info', drafts.length - ready], ['Came in today', inToday]];
+    rows = [['New leads', counts.draft || 0], ['Ready to push', ready], ['Missing info', drafts.length - ready], ['Came in today', inToday]];
   } else if (tab === 'pushed') {
     const vals = Object.values(money || {});
     const total = vals.reduce((t, m) => t + Number(m.revenue || 0), 0);
@@ -413,7 +442,7 @@ function SideSummary({ tab, counts, drafts, ready, money }) {
       </div>
     );
   } else {
-    title = 'Filtered out';
+    title = 'Not a lead';
     rows = [['Messages here', counts.filtered || 0], ['Came in today', inToday]];
   }
   return (
@@ -470,14 +499,15 @@ function DraftCard({ d, meta, salesmen, selected, onToggle, onLocal, onSave, onD
   const userName = (id) => (salesmen.find((u) => u.id === id) || {}).name || null;
 
   const fieldName = { company: 'company', salesman_id: 'salesman', customer_category: 'category', products: 'products' };
-  const who = [d.contact_name, d.phone || d.email || (d.sender && d.source !== 'Counter' ? d.sender : null)].filter(Boolean).join(' · ');
+  const who = [d.contact_name, d.phone ? showPhone(d.phone) : d.email || (d.sender && d.source !== 'Counter' ? (d.source === 'Email' ? d.sender : showPhone(d.sender)) : null)].filter(Boolean).join(' · ');
+  const snippet = String(d.raw_text || '').replace(/^\/lead\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 70);
 
   return (
     <div className={`card lead ${selected ? 'picked' : ''} ${expanded ? 'open' : ''}`}>
-      <div className="row" onClick={() => setExpanded(!expanded)}>
+      <div className="row" {...rowProps(() => setExpanded(!expanded), expanded)}>
         <input type="checkbox" checked={selected} disabled={gaps.length > 0} onClick={(e) => e.stopPropagation()} onChange={onToggle} title={gaps.length ? 'Fill the missing fields first' : 'Select'} />
         <div className="row-main">
-          <div className="row-title">{d.company || 'Company not filled yet'}</div>
+          <div className={`row-title ${d.company ? '' : 'faint'}`}>{d.company || (snippet ? `“${snippet}${snippet.length >= 70 ? '…' : ''}”` : 'No company yet')}</div>
           <div className="row-sub">
             <span className={`sdot ${d.source}`} />{d.source}
             {who && <> · {who}</>}
@@ -594,7 +624,7 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
 
   return (
     <div className={`card lead sent ${selected ? 'picked' : ''} ${expanded ? 'open' : ''}`}>
-      <div className="row" onClick={() => setExpanded(!expanded)}>
+      <div className="row" {...rowProps(() => setExpanded(!expanded), expanded)}>
         <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={onToggle} title="Select" />
         <div className="row-main">
           <div className="row-title">{d.company}</div>
@@ -649,7 +679,7 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
           <div className="row-end">
             {d.crm_lead_id && <a className="link small" href={CRM_LEAD_URL + d.crm_lead_id} target="_blank" rel="noreferrer">Open in CRM</a>}
             <button className="btn ghost" onClick={() => onRecall('filtered')}>Recall to Not a lead</button>
-            <button className="btn" onClick={() => onRecall('draft')}>Recall to Drafts</button>
+            <button className="btn" onClick={() => onRecall('draft')}>Recall to New leads</button>
           </div>
         </div>
       )}
@@ -746,6 +776,13 @@ function Settings({ meta, salesmen, onClose }) {
   const [testing, setTesting] = useState(false);
   const [msg, setMsg] = useState(null);
 
+  // Escape closes the drawer, like any pop-up.
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+
   useEffect(() => {
     api('/api/settings').then((j) => {
       setS(j);
@@ -782,7 +819,8 @@ function Settings({ meta, salesmen, onClose }) {
   return (
     <div className="overlay" onClick={onClose}>
       <div className="drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-head"><h2>Settings</h2><button className="x" onClick={onClose}>×</button></div>
+        <div className="drawer-head"><h2>Settings</h2><button className="x" onClick={onClose} aria-label="Close settings">×</button></div>
+        <button className="btn ghost signout-phone" onClick={async () => { await fetch('/api/logout', { method: 'POST' }).catch(() => {}); window.location.href = '/login'; }}>Sign out</button>
 
         <h3>Zoho connections</h3>
         <ConnectBox kind="crm" title="Zoho CRM" connected={meta.connected.crm}
@@ -798,7 +836,7 @@ function Settings({ meta, salesmen, onClose }) {
         {!s ? <p className="muted">Loading…</p> : (
           <>
             <h3>Round robin salesmen</h3>
-            <p className="muted small">New leads with no salesman named are handed out in turn to the ticked people. You can always change it on the draft.</p>
+            <p className="muted small">New leads with no salesman named are handed out in turn to the ticked people. You can always change it on the lead.</p>
             <div className="checks">
               {salesmen.map((u) => (
                 <label key={u.id} className="check">
@@ -811,7 +849,7 @@ function Settings({ meta, salesmen, onClose }) {
             </div>
 
             <h3>WhatsApp keywords</h3>
-            <p className="muted small">A new WhatsApp number goes to Filtered out. As soon as any message from it contains one of these words, it moves to Drafts. All messages from one number in a week are kept together in one entry.</p>
+            <p className="muted small">A message from a new WhatsApp number goes to Not a lead. As soon as any message from that number contains one of these words, it moves to New leads. All messages from one number in a week are kept together in one entry.</p>
             <textarea rows={4} value={kw} onChange={(e) => setKw(e.target.value)} />
 
             <h3>Mayur&apos;s WhatsApp numbers</h3>
@@ -830,7 +868,7 @@ function Settings({ meta, salesmen, onClose }) {
                 : `${s.history.messages} messages in ${s.history.threads} chats, saved in ${s.history.chunks} parts${s.history.phases_done && s.history.phases_done.length === 3 ? ', complete' : ', still arriving'}.`}</p>
 
             <h3>Daily email</h3>
-            <p className="muted small">One email a day at 8:41am Dubai time: what needs a follow-up, yesterday&apos;s new leads and this month&apos;s money. It is skipped on days with nothing to say. Comma separated, save settings first.</p>
+            <p className="muted small">One email a day at 8:41am Dubai time: what needs a follow-up, yesterday&apos;s new leads and this month&apos;s money. It is skipped on days with nothing to say. Put the addresses below, separated by commas, and press Save settings before sending a test.</p>
             <input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="tarun.s@lapizblue.com" />
             <p className="muted small">{s.daily_email_last
               ? (s.daily_email_last.sent ? `Last sent ${when(s.daily_email_last.at)}.` : `Last run ${when(s.daily_email_last.at)}: ${s.daily_email_last.error || s.daily_email_last.reason}`)
@@ -840,10 +878,12 @@ function Settings({ meta, salesmen, onClose }) {
             <h3>How money is counted</h3>
             <p className="muted small">Invoices minus credit notes, before VAT, from the day the lead came in, with no end date. To stop counting a customer, open the lead in Sent to CRM and press Stop counting.</p>
 
-            {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
-            <div className="row-end"><button className="btn primary" onClick={saveAll}>Save settings</button></div>
-
             <BooksSync state={s.books_sync} />
+
+            <div className="drawer-save">
+              {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
+              <div className="row-end"><span className="muted small">Salesmen, keywords, numbers and emails save together.</span><button className="btn primary" onClick={saveAll}>Save settings</button></div>
+            </div>
           </>
         )}
       </div>
@@ -951,7 +991,7 @@ const pct = (n, max) => (n ? Math.max(2, Math.round((n / max) * 100)) : 0);
 // Follow-ups: every lead that needs someone to act, grouped by why, oldest first. The same
 // lists go into the one daily email.
 const FOLLOW_HELP = {
-  waiting: 'Open Drafts, fill the missing fields and push them, or mark them Not a lead.',
+  waiting: 'Open New leads, fill the missing fields and push them, or mark them Not a lead.',
   check: 'Open Sent to CRM and answer Yes or No on the yellow box.',
   no_quote: 'The salesman has not sent a quote yet. Ask them to call the customer.',
   quote_open: 'A quote was sent but nothing invoiced since. Ask the salesman to chase it.',
