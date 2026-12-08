@@ -570,3 +570,96 @@ input[type="checkbox"] { accent-color: #5f8bff; }
   /* a soft fade on the right edge shows there is more to scroll to */
   .filters, .report > .card:first-child .chips { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); padding-right: 28px; }
 }
+
+/* ======================================================================
+   Graphite Blue (Dec 2026, picked by Hamdan): flat dark navy surfaces,
+   one Lapiz blue accent, thin lines, no glow, no glass, no photo.
+   This block wins over everything above it.
+   ====================================================================== */
+:root {
+  --bg: #0a1020; --panel: #0e1629; --glass: #0e1629; --field: #0b1326;
+  --edge: #1b2540; --edge-strong: #2d4280;
+  --ink: #e9eefb; --soft: #c9d3ea; --muted: #8b9abb;
+  --blue: #3f6dff; --blue-2: #2f59e6; --sky: #7d9bff; --coral: #7d9bff; --violet: #7d9bff;
+  --sky-soft: rgba(63, 109, 255, 0.14);
+  --green: #3ecf8e; --amber: #ffb454; --red: #ff7a7a;
+  --radius: 10px; --hi: none;
+  --serif: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sans: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+html, body { background: #0a1020; }
+body { font-family: var(--sans); }
+.backdrop, .grain { display: none; }
+
+/* the frame fills the screen; the sidebar is a slightly lighter strip with one hairline */
+.shell { margin: 0; min-height: 100vh; border: 0; border-radius: 0; box-shadow: none; overflow: visible;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: linear-gradient(90deg, #0c1427 0 232px, #1b2540 232px 233px, transparent 233px), #0a1020; }
+.side { top: 0; height: 100vh; }
+.side-brand .logo { height: 26px; }
+.side-item { border-radius: 7px; border: 0; color: var(--muted); }
+.side-item:hover { background: #121c35; color: var(--ink); }
+.side-item.on { background: #18233f; color: var(--ink); box-shadow: inset 2px 0 0 var(--blue); }
+.side-item.on .side-icon { color: var(--sky); }
+.side-count { background: transparent; color: var(--muted); font-variant-numeric: tabular-nums; }
+.side-count.alarm { background: transparent; color: #ff8a65; }
+
+/* flat panels with a hairline edge instead of frosted glass */
+.card, .widget, .bulk, .empty, .panel, .connect, .fchip, .today-pill, .btn, .pill, .tile, .drawer, .row {
+  backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
+.card, .widget, .empty, .panel, .connect, .tile { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; }
+.card:hover { border-color: #26355c; }
+.card.picked, .tile.main, .hero-widget { background: #132040; border-color: #2d4280; box-shadow: none; }
+.hero-widget::before { display: none; }
+.bulk { background: #132040; border: 1px solid #2d4280; border-radius: 10px; }
+.w-rows li { background: #0b1326; border-color: var(--edge); }
+.w-fill, .mbar-fill { background: var(--blue); box-shadow: none; }
+
+/* lead rows: one list with thin dividers, highlight on hover and when open */
+.row:hover { background: #111b33; }
+.status.ok { color: var(--green); }
+.status.warn { color: var(--amber); }
+.status.bad { color: var(--red); }
+
+/* buttons: flat; the main action is solid Lapiz blue */
+.btn { background: #121c35; border: 1px solid #243256; border-radius: 8px; color: var(--ink); }
+.btn:hover:not(:disabled) { background: #18233f; border-color: #2d4280; }
+.btn.primary, .btn.primary.glow { background: var(--blue); border-color: var(--blue); color: #fff; box-shadow: none; }
+.btn.primary:hover:not(:disabled) { background: #5a82ff; border-color: #5a82ff; }
+.btn.ghost { background: transparent; border-color: transparent; }
+.fchip { background: transparent; border: 1px solid transparent; border-radius: 7px; color: var(--muted); }
+.fchip:hover { background: #121c35; color: var(--ink); }
+.fchip.on { background: #18233f; border-color: #243256; color: var(--ink); }
+.chip { background: transparent; border: 1px solid #243256; border-radius: 7px; }
+.chip.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.today-pill { background: transparent; border: 1px solid var(--edge); border-radius: 8px; }
+.icon-btn { background: transparent; border-color: #243256; border-radius: 8px; }
+
+/* headings: plain white, no gradient text */
+.grad { background: none; -webkit-text-fill-color: currentColor; color: var(--ink); }
+.hero h1 { font-weight: 600; letter-spacing: -0.8px; }
+
+/* fields and the settings drawer */
+input, select, textarea { background: var(--field); border: 1px solid #243256; border-radius: 8px; box-shadow: none; }
+input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(63, 109, 255, 0.22); background: var(--field); }
+select option, select.pill option { background: #0e1629; }
+.drawer { background: #0c1427; border-left: 1px solid var(--edge); }
+.drawer-save { background: #0c1427; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.overlay { background: rgba(4, 8, 20, 0.6); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.raw, .doc-list li { background: #0b1326; border: 1px solid var(--edge); }
+.drop { background: transparent; border-color: #2a3a63; }
+.drop:hover, .drop.over { background: var(--sky-soft); border-color: var(--blue); }
+.link { color: #8fb0ff; }
+.link:hover { color: #c4d4ff; }
+.alert { border-radius: 8px; }
+
+/* login and counter pages share the look */
+.panel { border-radius: 14px; }
+
+@media (max-width: 760px) {
+  .shell { background: #0a1020; }
+  .side { height: auto; top: auto; background: #0c1427; border-top: 1px solid var(--edge); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .side-item.on { box-shadow: inset 0 2px 0 var(--blue); }
+  .side-count { background: #18233f; color: var(--soft); }
+  .side-count.alarm { background: #3a1d1d; color: #ff8a65; }
+}

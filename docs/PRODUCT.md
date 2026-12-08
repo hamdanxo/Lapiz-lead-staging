@@ -166,3 +166,4 @@ Pushing is never a "move": it always goes through Push to CRM, which checks the 
 - **Phone:** the pages move to a bar at the bottom of the screen (New, Not lead, Sent, Follow-up, ROI, Reports) with their counts. The gear at the top right opens Settings, and Sign out is at the top of Settings. Filter chips scroll sideways instead of wrapping.
 - Phone numbers show as +971 50 123 4567. A lead with no company yet shows the start of its message as its title, so it can be told apart from the others.
 - Rows open with a click, a tap, or Enter and Space from the keyboard. Escape closes Settings. **Save settings** stays pinned at the bottom of the Settings panel.
+- **Look (Graphite Blue, Dec 2026):** flat dark navy surfaces, thin lines, one Lapiz blue for the main action and the open page, the white Lapiz logo top left, Geist font. No glass blur, glow or background photo. The theme lives in the last block of `app/globals.css`.
