@@ -631,7 +631,7 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
       <div className="row" {...rowProps(() => setExpanded(!expanded), expanded)}>
         <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={onToggle} title="Select" />
         <div className="row-main">
-          <div className="row-title">{d.company || d.contact_name || showPhone(d.phone) || 'No company'}</div>
+          <div className="row-title">{d.company || d.books_match_name || d.contact_name || showPhone(d.phone) || 'No company'}</div>
           <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source}{d.created_by === 'crm-import' ? ' (from Zoho CRM)' : ''} · → {d.salesman_name || 'salesman'}</div>
         </div>
         <div className="row-right">
