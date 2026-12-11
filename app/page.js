@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase-browser';
+import { askedFor } from '@/lib/text';
 
 const CRM_LEAD_URL = 'https://crm.zoho.com/crm/org719219149/tab/Leads/';
 const TABS = [
@@ -414,13 +415,16 @@ function FilteredRow({ d, onMove }) {
 function ColdRow({ d, money }) {
   const [open, setOpen] = useState(false);
   const who = d.company || d.contact_name || showPhone(d.phone) || 'Unknown';
-  const want = d.notes ? String(d.notes).split('; ').slice(1).join('; ') : '';
+  // The AI's one-line summary once it has read the chat, else the customer's own words.
+  const ai = d.notes ? String(d.notes).split('; ').filter((x) => !/^Old WhatsApp chat|^chat mentions/.test(x)).join('; ') : '';
+  const asked = ai || askedFor(d.raw_text) || 'Only a greeting, nothing asked yet';
   return (
     <div className={`card lead ${open ? 'open' : ''}`}>
       <div className="row" {...rowProps(() => setOpen(!open), open)}>
         <div className="row-main">
           <div className="row-title">{who}</div>
-          <div className="row-sub"><span className={`sdot ${d.source}`} />{showPhone(d.phone)}{want ? ` · ${want.slice(0, 90)}` : ''}</div>
+          <div className="row-sub"><span className={`sdot ${d.source}`} />{showPhone(d.phone)}{d.products && d.products.length ? ` · ${d.products.join(', ')}` : ''}</div>
+          <div className="row-ask"><b>Asked for:</b> {asked}</div>
           <div className="row-note">{d.cold_reason}</div>
         </div>
         <div className="row-right">
