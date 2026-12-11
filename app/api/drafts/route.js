@@ -15,17 +15,24 @@ export async function GET(req) {
   const params = new URL(req.url).searchParams;
   const status = params.get('status') || 'draft';
   const oldestFirst = params.get('sort') === 'old'; // the sort toggle above the list
-  const count = (s) => db().from('drafts').select('id', { count: 'exact', head: true }).eq('status', s);
-  const [list, c1, c2, c3] = await Promise.all([
-    db().from('drafts').select('*').eq('status', status)
-      .order(status === 'pushed' ? 'pushed_at' : 'created_at', { ascending: oldestFirst }).limit(200),
+  // Cold leads are kept as 'pushed' (so Books still finds their invoices) but shown on their own
+  // page, with the reason they never reached a salesman.
+  const cold = status === 'cold';
+  const real = cold ? 'pushed' : status;
+  const only = (q, s) => (s === 'pushed' ? q.is('cold_reason', null) : q);
+  const count = (s) => only(db().from('drafts').select('id', { count: 'exact', head: true }).eq('status', s), s);
+  let q = db().from('drafts').select('*').eq('status', real);
+  q = cold ? q.not('cold_reason', 'is', null) : only(q, real);
+  const [list, c1, c2, c3, c4] = await Promise.all([
+    q.order(real === 'pushed' ? 'pushed_at' : 'created_at', { ascending: oldestFirst }).limit(cold ? 1000 : 200),
     count('draft'), count('filtered'), count('pushed'),
+    db().from('drafts').select('id', { count: 'exact', head: true }).eq('status', 'pushed').not('cold_reason', 'is', null),
   ]);
   if (list.error) return json({ error: list.error.message }, 500);
   const drafts = list.data || [];
   const docs = await docsWithLinks(drafts.map((d) => d.id)).catch(() => []);
-  const money = status === 'pushed' ? await leadMoneyFor(drafts).catch(() => ({})) : {};
-  return json({ drafts, docs, money, counts: { draft: c1.count || 0, filtered: c2.count || 0, pushed: c3.count || 0 } });
+  const money = real === 'pushed' ? await leadMoneyFor(drafts).catch(() => ({})) : {};
+  return json({ drafts, docs, money, counts: { draft: c1.count || 0, filtered: c2.count || 0, pushed: c3.count || 0, cold: c4.count || 0 } });
 }
 
 // What each lead on screen has earned so far, counted here so the browser never adds up money.

@@ -79,3 +79,30 @@ test('chats from before 1 January 2026 are left out', () => {
   const th = new Map([['971501112222', [them('k1', '971501112222', old, 'need waterproofing')]]]);
   assert.equal(buildLeads(th, { keywords: ['waterproofing'] }).leads.length, 0);
 });
+
+test('a lead with no salesman gets a plain reason why', async () => {
+  const { coldReason } = await import('../lib/wa-history.js');
+  const c = (id, t, body) => them(id, '971501112222', t, body);
+  const us = (id, t, body) => me(id, t, { type: 'text', text: { body } });
+  const bot = 'Hi! You have just messaged Lapiz Blue, how can we help';
+  const auto = new Set([bot.toLowerCase()]);
+  assert.equal(coldReason([c('1', T, 'need tile adhesive')]), 'Nobody replied to the customer');
+  assert.equal(coldReason([c('1', T, 'need tile adhesive'), us('2', T + 1, bot)], auto), 'Only the automatic reply went out, no person answered');
+  assert.equal(coldReason([c('1', T, 'need tile adhesive'), us('2', T + 60, 'Sure, which brand?')], auto), 'We replied, then the customer went quiet');
+  assert.equal(coldReason([c('1', T, 'need grout'), us('2', T + 60, 'Which colour?'), c('3', T + 90, '177 please')], auto), 'Customer wrote last and is still waiting for an answer');
+  assert.equal(coldReason([c('1', T, 'Looking for a job, please see my CV')]), 'Not a customer: asking for a job');
+  assert.equal(coldReason([c('1', T, 'We offer cargo shipping to GCC')]), 'Not a customer: selling a service to us');
+});
+
+test('job seekers and people selling to us are left out completely', () => {
+  const job = '971501110000', seller = '971502220000', buyer = '971503330000';
+  const th = new Map([
+    [job, [them('j1', job, T, 'Need job as tile fixer, sending my CV for waterproofing work')]],
+    [seller, [them('s1', seller, T, 'We offer cargo shipping for your adhesive products')]],
+    [buyer, [them('b1', buyer, T, 'need tile adhesive 40 bags')]],
+  ]);
+  const { leads, stats } = buildLeads(th, { keywords: ['waterproofing', 'adhesive'] });
+  assert.deepEqual(leads.map((l) => l.phone), [buyer]);
+  assert.equal(stats.notCustomer, 2);
+  assert.deepEqual(stats.notCustomerKeys.sort(), [`wahist:${job}`, `wahist:${seller}`]);
+});

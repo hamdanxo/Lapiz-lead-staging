@@ -522,7 +522,7 @@ input[type="checkbox"] { accent-color: #5f8bff; }
     background: rgba(9, 14, 36, 0.92); border-top: 1px solid var(--edge); border-bottom: 0; overflow: visible;
     backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
   .side-foot { display: none; }
-  .side-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+  .side-nav { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
   .side-item { position: relative; flex-direction: column; gap: 2px; padding: 6px 2px; border-radius: 12px; font-size: 10.5px; text-align: center; justify-content: center; }
   .side-item.on { box-shadow: none; }
   .side-icon { width: 28px; height: 26px; }
