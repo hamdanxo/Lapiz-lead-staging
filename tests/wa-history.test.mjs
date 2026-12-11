@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mergeThreads, phonesIn, findHandovers, buildLeads, salesmanInChat, OUR_NUMBER } from '../lib/wa-history.js';
+
+const T = 1790000000; // Sept 2026
+const me = (id, t, extra) => ({ id, from: OUR_NUMBER, timestamp: String(t), history_context: { from_me: true }, ...extra });
+const them = (id, from, t, body) => ({ id, from, timestamp: String(t), type: 'text', text: { body } });
+const card = (wa, name) => ({ type: 'contacts', contacts: [{ org: { company: name }, phones: [{ wa_id: wa, phone: `+${wa}` }] }] });
+
+test('chunks are merged per chat, each message once, oldest first', () => {
+  const th = mergeThreads([
+    { threads: [{ id: '971500000001', messages: [them('b', '971500000001', T + 5, 'hi'), them('a', '971500000001', T, 'yo')] }] },
+    { threads: [{ id: '971500000001', messages: [them('b', '971500000001', T + 5, 'hi')] }] },
+  ]);
+  assert.deepEqual(th.get('971500000001').map((m) => m.id), ['a', 'b']);
+});
+
+test('UAE mobiles are read from text in any common format', () => {
+  assert.deepEqual(phonesIn('call +971 58 674 8929 or 0501234567'), ['971586748929', '971501234567']);
+  assert.deepEqual(phonesIn('order 1234567890123'), []);
+});
+
+test('a contact card sent into a salesman chat hands that customer to him', () => {
+  const th = new Map([['971504108137', [
+    me('1', T, card('971547574137', 'STRATAS PALACE')),
+    me('2', T + 8, { type: 'text', text: { body: 'your customer' } }),
+    them('3', '971504108137', T + 60, 'Ok'),
+  ]]]);
+  const h = findHandovers(th);
+  assert.equal(h.length, 1);
+  assert.equal(h[0].phone, '971547574137');
+  assert.equal(h[0].salesman, 'Ejaz Ansari');
+  assert.equal(h[0].name, 'STRATAS PALACE');
+});
+
+test('a forwarded enquiry without a number is kept, small talk is not', () => {
+  const th = new Map([['971504108137', [
+    me('1', T, { type: 'text', text: { body: 'Salam, I need quotation for 200 pcs Magic Glue to Al Barsha' }, context: { forwarded: true } }),
+    me('2', T + 5000, { type: 'text', text: { body: 'call him' } }),
+  ]]]);
+  const h = findHandovers(th);
+  assert.equal(h.length, 1);
+  assert.equal(h[0].phone, null);
+});
+
+test('a salesman card or name in the customer chat is found', () => {
+  assert.equal(salesmanInChat([me('1', T, card('971565157752', 'Adnan'))]), 'Adnan Arif');
+  assert.equal(salesmanInChat([me('1', T, { type: 'text', text: { body: 'Mr Ejaz will call you' } })]), 'Ejaz Ansari');
+  assert.equal(salesmanInChat([me('1', T, { type: 'text', text: { body: 'ok thanks' } })]), null);
+});
+
+test('leads: handed over, keyword, saved contacts and staff are told apart', () => {
+  const cust = '971547574137', kw = '971501112222', friend = '971503334444', chatter = '971505556666';
+  const th = new Map([
+    ['971504108137', [me('h1', T, card(cust, 'STRATAS'))]],
+    [cust, [them('c1', cust, T - 100, 'need tile adhesive price'), me('c2', T - 50, { type: 'text', text: { body: 'sure' } })]],
+    [kw, [them('k1', kw, T, 'Do you have waterproofing? need LPO price')]],
+    [friend, [them('f1', friend, T, 'need waterproofing')]],
+    [chatter, [them('x1', chatter, T, 'hello')]],
+    [OUR_NUMBER, [them('o1', OUR_NUMBER, T, 'note to self')]],
+  ]);
+  const { leads, stats } = buildLeads(th, { saved: new Set(['503334444']), keywords: ['waterproofing', 'adhesive'] });
+  const by = Object.fromEntries(leads.map((l) => [l.phone, l]));
+  assert.equal(by[cust].salesman, 'Ejaz Ansari');
+  assert.equal(by[cust].how, 'handed over');
+  assert.equal(by[cust].at, T - 100);
+  assert.equal(by[kw].how, 'keyword');
+  assert.equal(by[kw].salesman, null);
+  assert.equal(by[kw].buyHint, true);
+  assert.ok(!by[friend]);
+  assert.ok(!by[chatter]);
+  assert.equal(stats.skippedSaved, 1);
+  assert.equal(stats.skippedNoKeyword, 1);
+  assert.equal(leads.length, 2);
+});
+
+test('chats from before 1 January 2026 are left out', () => {
+  const old = 1760000000; // Oct 2025
+  const th = new Map([['971501112222', [them('k1', '971501112222', old, 'need waterproofing')]]]);
+  assert.equal(buildLeads(th, { keywords: ['waterproofing'] }).leads.length, 0);
+});

@@ -632,7 +632,7 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
         <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={onToggle} title="Select" />
         <div className="row-main">
           <div className="row-title">{d.company || d.books_match_name || d.contact_name || showPhone(d.phone) || 'No company'}</div>
-          <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source}{d.created_by === 'crm-import' ? ' (from Zoho CRM)' : ''} · → {d.salesman_name || 'salesman'}</div>
+          <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source}{d.created_by === 'crm-import' ? ' (from Zoho CRM)' : d.created_by === 'wa-history' ? ' (from old WhatsApp chats)' : ''} · → {d.salesman_name || 'salesman'}</div>
         </div>
         <div className="row-right">
           {d.books_stopped_on && <span className="status">Stopped</span>}
@@ -884,6 +884,7 @@ function Settings({ meta, salesmen, onClose }) {
             <p className="muted small">Invoices minus credit notes, before VAT, from the day the lead came in, with no end date. To stop counting a customer, open the lead in Sent to CRM and press Stop counting.</p>
 
             <CrmImport />
+            <WaImport />
 
             <BooksSync state={s.books_sync} />
 
@@ -931,6 +932,45 @@ function CrmImport() {
       {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
       <div className="row-end">
         <button className="btn" disabled={busy} onClick={run}>{busy ? 'Bringing in…' : 'Bring in all CRM leads since 1 Jan 2026'}</button>
+      </div>
+    </>
+  );
+}
+
+function WaImport() {
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { api('/api/wa-import').then((j) => setS(j.state)).catch(() => {}); }, []);
+  async function run() {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api('/api/wa-import', { method: 'POST', body: JSON.stringify({ save: true }) });
+      setS(r);
+      // AI reads a few at a time; Groq only allows so many calls a minute.
+      let left = r.added, done = 0;
+      for (let i = 0; i < 60 && left > 0; i++) {
+        setMsg({ bad: false, text: `${r.added} new leads from old chats. AI is reading them: ${done} done, ${left} left…` });
+        const e = await api('/api/wa-import', { method: 'POST', body: JSON.stringify({ enrich: 6 }) });
+        done += e.parsed; left = e.left;
+        if (e.slowDown) await new Promise((ok) => setTimeout(ok, 20000));
+      }
+      setMsg({ bad: false, text: `${r.added} new leads from old chats (${r.alreadyInApp} were already here). ${left ? `${left} still to be read by AI; press again later.` : 'AI has read them all.'} Press Sync now below to find their invoices.` });
+    } catch (e) { setMsg({ bad: true, text: e.message }); }
+    setBusy(false);
+  }
+  return (
+    <>
+      <h3>Leads from old WhatsApp chats</h3>
+      <p className="muted small">
+        Reads the old chats WhatsApp shared when it was connected (Meta shares about 6 months, so
+        from June 2026). A customer handed to a salesman, or one asking about a product, becomes a
+        lead under Sent to CRM with that salesman. Nothing is sent to Zoho.
+      </p>
+      <p className="muted small">{s && s.at ? `Last run ${when(s.at)}: ${s.added || 0} added, ${s.alreadyInApp || 0} already here.` : 'Not run yet.'}</p>
+      {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
+      <div className="row-end">
+        <button className="btn" disabled={busy} onClick={run}>{busy ? 'Working…' : 'Make leads from old WhatsApp chats'}</button>
       </div>
     </>
   );

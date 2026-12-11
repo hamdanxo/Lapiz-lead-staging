@@ -177,3 +177,12 @@ Pushing is never a "move": it always goes through Push to CRM, which checks the 
 - **Forwarded enquiries:** an old website enquiry forwarded again keeps the date of the original enquiry; a colleague's @lapizblue.com address is never taken as the customer's email; AI only picks a salesman from Sales roles, never a manager named in a signature.
 - **Closed:** a lead is Closed as soon as Zoho Books has an invoice for its customer dated on or after the lead day. Matches on the same TRN, phone or email are confirmed by themselves, so this needs no click; a match on the name alone still asks Yes or No.
 - **ROI is invoices only:** quotes are shown but never counted. **Lifetime value** is every invoice (less credit notes) from the lead day to today, per lead and per salesman, with days to close, number of invoices, and in how many months the customer bought.
+
+## Leads from old WhatsApp chats
+
+WhatsApp shared about 6 months of old chats when the number was connected (stored in `wa_history`). Settings > "Make leads from old WhatsApp chats" turns them into leads under Sent to CRM (created_by `wa-history`, no CRM lead id, nothing sent to Zoho). Rules, in `lib/wa-history.js`:
+- A contact card, a number or a forwarded enquiry we sent into a salesman's chat means that customer was handed to that salesman. Salesmen's numbers are listed in `SALESMEN`.
+- A salesman's contact card, or a salesman named in our reply, inside the customer's chat also sets the salesman.
+- An unsaved number that asked with a lead keyword is a lead with no salesman. Saved contacts and staff (names with "LB" or "Lapiz") are skipped unless handed over.
+- Only messages from 1 January 2026; a customer already in the app (same phone) is not added again.
+- AI then fills company, products, quantity and category a few at a time. Closed comes from Books invoices through the normal sync; a chat that mentions an LPO, payment or delivery is noted.
