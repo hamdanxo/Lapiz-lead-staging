@@ -106,3 +106,16 @@ test('job seekers and people selling to us are left out completely', () => {
   assert.equal(stats.notCustomer, 2);
   assert.deepEqual(stats.notCustomerKeys.sort(), [`wahist:${job}`, `wahist:${seller}`]);
 });
+
+test('what the customer asked for skips greetings, our replies and pictures', async () => {
+  const { askedFor } = await import('../lib/text.js');
+  const raw = [
+    '2026-06-11 10:00 Customer: Hello',
+    '2026-06-11 10:00 Lapiz Blue: Hi! You have just messaged Lapiz Blue',
+    '2026-06-11 10:01 Customer: [picture or file]',
+    '2026-06-11 10:02 Customer: Need Mapei grout 177, 10 bags',
+    '2026-06-11 10:03 Ahmed (forwarded): delivery to Al Barsha',
+  ].join('\n');
+  assert.equal(askedFor(raw), 'Need Mapei grout 177, 10 bags · delivery to Al Barsha');
+  assert.equal(askedFor('2026-06-11 10:00 Customer: hi'), '');
+});
