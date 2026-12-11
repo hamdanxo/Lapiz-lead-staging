@@ -93,3 +93,16 @@ test('a lead with no salesman gets a plain reason why', async () => {
   assert.equal(coldReason([c('1', T, 'Looking for a job, please see my CV')]), 'Not a customer: asking for a job');
   assert.equal(coldReason([c('1', T, 'We offer cargo shipping to GCC')]), 'Not a customer: selling a service to us');
 });
+
+test('job seekers and people selling to us are left out completely', () => {
+  const job = '971501110000', seller = '971502220000', buyer = '971503330000';
+  const th = new Map([
+    [job, [them('j1', job, T, 'Need job as tile fixer, sending my CV for waterproofing work')]],
+    [seller, [them('s1', seller, T, 'We offer cargo shipping for your adhesive products')]],
+    [buyer, [them('b1', buyer, T, 'need tile adhesive 40 bags')]],
+  ]);
+  const { leads, stats } = buildLeads(th, { keywords: ['waterproofing', 'adhesive'] });
+  assert.deepEqual(leads.map((l) => l.phone), [buyer]);
+  assert.equal(stats.notCustomer, 2);
+  assert.deepEqual(stats.notCustomerKeys.sort(), [`wahist:${job}`, `wahist:${seller}`]);
+});

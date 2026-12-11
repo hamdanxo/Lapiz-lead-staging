@@ -189,4 +189,4 @@ WhatsApp shared about 6 months of old chats when the number was connected (store
 
 ### Cold leads
 
-An old chat lead with no salesman found goes on the Cold leads page (still status `pushed`, with `cold_reason` set, so Books sync still finds anyone who bought anyway and shows "Bought anyway"). The reason is worked out from the chat: asking for a job, selling a service to us, nobody replied, only the automatic reply went out, we replied and the customer went quiet, or the customer wrote last and is still waiting. Sent to CRM no longer shows these.
+An old chat lead with no salesman found goes on the Cold leads page (still status `pushed`, with `cold_reason` set, so Books sync still finds anyone who bought anyway and shows "Bought anyway"). Someone asking for a job or selling a service to us is not a lead: left out, and removed (status `deleted`) when the fix runs. For the rest the reason is worked out from the chat: nobody replied, only the automatic reply went out, we replied and the customer went quiet, or the customer wrote last and is still waiting. Sent to CRM no longer shows these.
