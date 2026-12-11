@@ -186,3 +186,7 @@ WhatsApp shared about 6 months of old chats when the number was connected (store
 - An unsaved number that asked with a lead keyword is a lead with no salesman. Saved contacts and staff (names with "LB" or "Lapiz") are skipped unless handed over.
 - Only messages from 1 January 2026; a customer already in the app (same phone) is not added again.
 - AI then fills company, products, quantity and category a few at a time. Closed comes from Books invoices through the normal sync; a chat that mentions an LPO, payment or delivery is noted.
+
+### Cold leads
+
+An old chat lead with no salesman found goes on the Cold leads page (still status `pushed`, with `cold_reason` set, so Books sync still finds anyone who bought anyway and shows "Bought anyway"). The reason is worked out from the chat: asking for a job, selling a service to us, nobody replied, only the automatic reply went out, we replied and the customer went quiet, or the customer wrote last and is still waiting. Sent to CRM no longer shows these.

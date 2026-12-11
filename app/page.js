@@ -7,7 +7,8 @@ const TABS = [
   { key: 'draft', label: 'New leads', short: 'New', icon: 'inbox', title: 'New leads', sub: 'Tap a lead to check it. Push it to Zoho CRM when it says Ready.' },
   { key: 'filtered', label: 'Not a lead', short: 'Not lead', icon: 'filter', title: 'Not a lead', sub: 'Messages that did not look like a lead. Tap "It is a lead" if one was real.' },
   { key: 'pushed', label: 'Sent to CRM', short: 'Sent', icon: 'send', title: 'Sent to CRM', sub: 'Leads already in Zoho CRM, and the money each one has made in Books.' },
-  { key: 'followups', label: 'Follow-ups', short: 'Follow-up', icon: 'bell', title: 'Follow-ups', sub: 'Leads that need someone to act, oldest first.' },
+  { key: 'cold', label: 'Cold leads', short: 'Cold', icon: 'cold', title: 'Cold leads', sub: 'Old WhatsApp enquiries that never reached a salesman, and why. Tap one to read the chat.' },
+  { key: 'followups', label: 'Follow-ups', short: 'Follow', icon: 'bell', title: 'Follow-ups', sub: 'Leads that need someone to act, oldest first.' },
   { key: 'roi', label: 'ROI', short: 'ROI', icon: 'money', title: 'Return on leads', sub: 'Money each salesman made from the leads we gave them.' },
   { key: 'reports', label: 'Reports', short: 'Reports', icon: 'chart', title: 'Reports', sub: 'How many leads went to CRM, by period, salesman, brand and source.' },
 ];
@@ -353,6 +354,8 @@ export default function Home() {
                         docs={docsBy[d.id] || []} onDocs={() => load()} onNotice={setNotice} />
                     ) : tab === 'filtered' ? (
                       <FilteredRow key={d.id} d={d} onMove={() => move([d.id], 'draft')} />
+                    ) : tab === 'cold' ? (
+                      <ColdRow key={d.id} d={d} money={money[d.id]} />
                     ) : (
                       <SentCard key={d.id} d={d} money={money[d.id]}
                         selected={selected.has(d.id)} onToggle={() => toggle(d.id)}
@@ -406,6 +409,31 @@ function FilteredRow({ d, onMove }) {
   );
 }
 
+// An old WhatsApp enquiry nobody handed to a salesman: who, the reason, and the chat when opened.
+// "Bought anyway" shows when Books has invoiced them since.
+function ColdRow({ d, money }) {
+  const [open, setOpen] = useState(false);
+  const who = d.company || d.contact_name || showPhone(d.phone) || 'Unknown';
+  const want = d.notes ? String(d.notes).split('; ').slice(1).join('; ') : '';
+  return (
+    <div className={`card lead ${open ? 'open' : ''}`}>
+      <div className="row" {...rowProps(() => setOpen(!open), open)}>
+        <div className="row-main">
+          <div className="row-title">{who}</div>
+          <div className="row-sub"><span className={`sdot ${d.source}`} />{showPhone(d.phone)}{want ? ` · ${want.slice(0, 90)}` : ''}</div>
+          <div className="row-note">{d.cold_reason}</div>
+        </div>
+        <div className="row-right">
+          {money && money.invoices > 0 && <span className="status ok" title="Zoho Books has invoiced this customer since the enquiry">Bought anyway {aed(money.revenue)}</span>}
+          <span className="row-time">{when(d.created_at)}</span>
+          <span className="chev" aria-hidden="true">{open ? '−' : '+'}</span>
+        </div>
+      </div>
+      {open && <div className="row-body"><pre className="raw">{d.raw_text}</pre></div>}
+    </div>
+  );
+}
+
 // Small line icons for the sidebar and buttons, drawn here so no icon library is needed.
 function Icon({ name }) {
   const p = {
@@ -418,6 +446,7 @@ function Icon({ name }) {
     calendar: <><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
     sort: <><path d="M7 4v16M3 16l4 4 4-4" /><path d="M17 20V4M13 8l4-4 4 4" /></>,
     money: <><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>,
+    cold: <><path d="M12 2v20M4.9 6l14.2 12M19.1 6 4.9 18" /></>,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></>,
   }[name];
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{p}</svg>;
@@ -445,6 +474,11 @@ function SideSummary({ tab, counts, drafts, ready, money }) {
         <ul className="w-rows">{rows.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul>
       </div>
     );
+  } else if (tab === 'cold') {
+    const by = {};
+    for (const d of drafts) by[d.cold_reason] = (by[d.cold_reason] || 0) + 1;
+    title = `Cold leads: ${counts.cold || 0}`;
+    rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
   } else {
     title = 'Not a lead';
     rows = [['Messages here', counts.filtered || 0], ['Came in today', inToday]];

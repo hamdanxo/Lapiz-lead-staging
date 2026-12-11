@@ -20,7 +20,7 @@ Read these before changing anything:
 ```
 npm install        # once
 npm run dev        # http://localhost:3000 (needs .env.local, see docs/WORKFLOW.md)
-npm test           # 81 unit tests on lib/text.js, session.js, whatsapp.js, reports.js, roi.js; no network
+npm test           # 82 unit tests on lib/text.js, session.js, whatsapp.js, reports.js, roi.js; no network
 npm run build      # what Vercel runs
 ```
 

@@ -197,3 +197,8 @@ alter table ad_spend enable row level security;
 -- External Referral, Facebook...), so the source list is no longer fixed.
 alter table drafts drop constraint if exists drafts_source_check;
 create index if not exists drafts_crm_lead_idx on drafts (crm_lead_id);
+
+-- Leads from the old WhatsApp chats that never reached a salesman, and why (shown on Cold leads).
+-- They stay status 'pushed' so Books sync still finds anyone who bought anyway.
+alter table drafts add column if not exists cold_reason text;
+create index if not exists drafts_cold_idx on drafts (cold_reason) where cold_reason is not null;
