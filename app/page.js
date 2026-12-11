@@ -128,6 +128,9 @@ export default function Home() {
       const parts = [];
       if (r.email !== null) parts.push(`${r.email} new email${r.email === 1 ? '' : 's'}`);
       parts.push(`${r.parsed} pre-filled by AI`);
+      if (r.crm) parts.push(`${r.crm} new from Zoho CRM`);
+      if (r.repeats && r.repeats.inCrm) parts.push(`${r.repeats.inCrm} already in CRM, moved to Not a lead`);
+      if (r.repeats && r.repeats.inBooks) parts.push(`${r.repeats.inBooks} existing Books customer${r.repeats.inBooks === 1 ? '' : 's'}, given to their salesman`);
       setNotice({ bad: r.errors.length > 0, text: `Fetched: ${parts.join(', ')}.${r.errors.length ? ' Problems: ' + r.errors.join(' | ') : ''}` });
     } catch (e) { setNotice({ bad: true, text: e.message }); }
     setBusy('');
@@ -388,8 +391,9 @@ function FilteredRow({ d, onMove }) {
     <div className={`card lead ${open ? 'open' : ''}`}>
       <div className="row" {...rowProps(() => setOpen(!open), open)}>
         <div className="row-main">
-          <div className="row-title">{who}</div>
+          <div className="row-title">{d.company || who}</div>
           <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source} · {first.slice(0, 90) || 'No text'}</div>
+          {d.dup_warning && <div className="row-note">{d.dup_warning}</div>}
         </div>
         <div className="row-right">
           <span className="row-time">{when(d.updated_at || d.created_at)}</span>
@@ -627,11 +631,12 @@ function SentCard({ d, money, selected, onToggle, docs, onDocs, onNotice, onReca
       <div className="row" {...rowProps(() => setExpanded(!expanded), expanded)}>
         <input type="checkbox" checked={selected} onClick={(e) => e.stopPropagation()} onChange={onToggle} title="Select" />
         <div className="row-main">
-          <div className="row-title">{d.company}</div>
-          <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source} · → {d.salesman_name || 'salesman'}</div>
+          <div className="row-title">{d.company || d.contact_name || showPhone(d.phone) || 'No company'}</div>
+          <div className="row-sub"><span className={`sdot ${d.source}`} />{d.source}{d.created_by === 'crm-import' ? ' (from Zoho CRM)' : ''} · → {d.salesman_name || 'salesman'}</div>
         </div>
         <div className="row-right">
           {d.books_stopped_on && <span className="status">Stopped</span>}
+          {money && money.invoices > 0 && <span className="status ok" title="Zoho Books has invoiced this customer since the lead came in">Closed</span>}
           {d.books_match_status === 'confirmed' && money ? <span className="money">{aed(money.revenue)}</span>
             : d.books_match_status === 'suggested' ? <span className="status warn">Check match</span>
             : d.books_match_status === 'confirmed' ? <span className="status">Matched</span>
@@ -878,6 +883,8 @@ function Settings({ meta, salesmen, onClose }) {
             <h3>How money is counted</h3>
             <p className="muted small">Invoices minus credit notes, before VAT, from the day the lead came in, with no end date. To stop counting a customer, open the lead in Sent to CRM and press Stop counting.</p>
 
+            <CrmImport />
+
             <BooksSync state={s.books_sync} />
 
             <div className="drawer-save">
@@ -896,6 +903,39 @@ const counted = (c) =>
 
 // "Sync now" plus when the nightly copy last finished and what it did. The run stops itself
 // after 50 seconds, so the button keeps calling until the pass is finished.
+// Every Zoho CRM lead from 1 January 2026, brought in as Sent to CRM with the CRM owner as
+// salesman. Fetch and the nightly run keep it topped up; this button redoes the whole year.
+function CrmImport() {
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { api('/api/crm-import').then((j) => setS(j.state)).catch(() => {}); }, []);
+  async function run() {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api('/api/crm-import', { method: 'POST', body: JSON.stringify({ full: true }) });
+      setS(r);
+      setMsg({ bad: false, text: `Checked ${r.seen} CRM lead${r.seen === 1 ? '' : 's'} since 1 Jan 2026: ${r.added} new, the rest were already here. Press Sync now below to match them to Books and pull their invoices.` });
+    } catch (e) { setMsg({ bad: true, text: e.message }); }
+    setBusy(false);
+  }
+  return (
+    <>
+      <h3>Leads from Zoho CRM</h3>
+      <p className="muted small">
+        Every CRM lead from 1 January 2026 is kept here under Sent to CRM, with its CRM owner as the
+        salesman, so ROI covers the whole year and a lead already in CRM is never fetched as new.
+        Fetch and the nightly run add new ones by themselves.
+      </p>
+      <p className="muted small">{s && s.at ? `Last checked ${when(s.at)}: ${s.total || 0} brought in so far.` : 'Not brought in yet.'}</p>
+      {msg && <div className={`alert ${msg.bad ? 'bad' : 'good'}`}>{msg.text}</div>}
+      <div className="row-end">
+        <button className="btn" disabled={busy} onClick={run}>{busy ? 'Bringing in…' : 'Bring in all CRM leads since 1 Jan 2026'}</button>
+      </div>
+    </>
+  );
+}
+
 function BooksSync({ state }) {
   const [s, setS] = useState(state || null);
   const [busy, setBusy] = useState(false);
@@ -1046,7 +1086,7 @@ function Roi() {
   const [year, setYear] = useState(dubaiToday().slice(0, 4));
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [f, setF] = useState({ salesman: '', source: '' });
+  const [f, setF] = useState({ salesman: '', source: '', own: false });
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState(null);
@@ -1057,6 +1097,7 @@ function Roi() {
     if (period === 'pick_year') p.set('year', year);
     if (period === 'custom') { if (from) p.set('from', from); if (to) p.set('to', to); }
     for (const k of ['salesman', 'source']) if (f[k]) p.set(k, f[k]);
+    if (f.own) p.set('own', '1');
     return p.toString();
   }, [period, month, year, from, to, f]);
 
@@ -1115,6 +1156,12 @@ function Roi() {
             </select>
           </label>
         </div>
+        {r.ownCount > 0 && !f.source && (
+          <label className="check-line">
+            <input type="checkbox" checked={!!f.own} onChange={(e) => setF({ ...f, own: e.target.checked })} />
+            Include leads salesmen found themselves ({r.ownCount}: Self Research and Cold Call in Zoho CRM)
+          </label>
+        )}
       </div>
 
       {err && <div className="alert bad">{err}</div>}
@@ -1134,14 +1181,14 @@ function Roi() {
               <span className="tile-s">{t.matched || 0} found in Books</span>
             </div>
             <div className="tile">
-              <span className="tile-k">Bought</span>
+              <span className="tile-k">Closed</span>
               <span className="tile-v">{t.conversion || 0}%</span>
-              <span className="tile-s">{t.buyers || 0} of {t.leads || 0} leads</span>
+              <span className="tile-s">{t.buyers || 0} of {t.leads || 0} leads have an invoice</span>
             </div>
             <div className="tile">
-              <span className="tile-k">Per lead</span>
-              <span className="tile-v">{aed(t.perLead)}</span>
-              <span className="tile-s">{aed(t.quoted)} still in quotes</span>
+              <span className="tile-k">Lifetime value</span>
+              <span className="tile-v">{aed(t.lifetime)}</span>
+              <span className="tile-s">all invoices of these {t.buyers || 0} customers, lead day to today{t.daysToClose != null ? ` · closed in ${t.daysToClose} days (middle)` : ''}</span>
             </div>
           </div>
 
@@ -1172,11 +1219,11 @@ function Roi() {
 
           <div className="card">
             <h3 className="rt-title">Salesman scorecard</h3>
-            <p className="muted small">Leads and Bought count leads that came in this period. Money counts invoices dated in this period, from any of their leads.</p>
+            <p className="muted small">Leads and Closed count leads that came in this period. Money counts invoices dated in this period. Lifetime is every invoice of their closed customers from the lead day to today. Quotes are never counted as money.</p>
             {people.length === 0 ? <p className="muted">Nothing in this period.</p> : (
               <div className="rt-wrap">
                 <table className="rt">
-                  <thead><tr><th>Salesman</th><th className="num">Leads</th><th className="num">Bought</th><th className="num">Money</th><th className="num">Per lead</th><th className="num">Quoted</th></tr></thead>
+                  <thead><tr><th>Salesman</th><th className="num">Leads</th><th className="num">Closed</th><th className="num">Money</th><th className="num">Lifetime</th><th className="num">Per closed</th><th className="num">Days to close</th></tr></thead>
                   <tbody>
                     {people.map((p) => (
                       <tr key={p.name} className="click" onClick={() => setF({ ...f, salesman: f.salesman === p.name ? '' : p.name })}>
@@ -1184,8 +1231,9 @@ function Roi() {
                         <td className="num">{p.leads}</td>
                         <td className="num">{p.buyers} <span className="muted small">({p.conversion}%)</span></td>
                         <td className="num strong">{short(p.revenue)}</td>
-                        <td className="num">{short(p.perLead)}</td>
-                        <td className="num muted">{short(p.quoted)}</td>
+                        <td className="num">{short(p.lifetime)}</td>
+                        <td className="num">{short(p.avgLifetime)}</td>
+                        <td className="num muted">{p.daysToClose == null ? '–' : p.daysToClose}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1229,6 +1277,33 @@ function Roi() {
           </div>
 
           <AdSpend onChange={() => setF({ ...f })} />
+
+          <div className="card">
+            <h3 className="rt-title">Customer lifetime value</h3>
+            <p className="muted small">Every lead from this period that turned into a customer, and everything Books has invoiced them from the lead day until today. Bought in several months means the salesman kept the customer coming back.</p>
+            {(r.lifetime || []).length === 0 ? <p className="muted">No lead from this period has an invoice yet.</p> : (
+              <div className="rt-wrap">
+                <table className="rt">
+                  <thead><tr><th>Company</th><th>Salesman</th><th>Lead</th><th>First invoice</th><th className="num">Days</th><th className="num">Invoices</th><th className="num">Months</th><th>Last invoice</th><th className="num">Lifetime</th></tr></thead>
+                  <tbody>
+                    {r.lifetime.map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.company}{l.stopped && <span className="status small-status">Stopped</span>}</td>
+                        <td className="nowrap">{l.salesman}</td>
+                        <td className="nowrap">{dubaiDay(l.leadDay + 'T08:00:00Z')}</td>
+                        <td className="nowrap">{dubaiDay(l.firstInvoice + 'T08:00:00Z')}</td>
+                        <td className="num">{l.daysToClose}</td>
+                        <td className="num">{l.invoices}</td>
+                        <td className="num">{l.months}</td>
+                        <td className="nowrap">{dubaiDay(l.lastInvoice + 'T08:00:00Z')}</td>
+                        <td className="num strong">{short(l.value)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           <div className="card">
             <h3 className="rt-title">Top leads</h3>

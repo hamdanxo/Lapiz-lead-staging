@@ -167,3 +167,13 @@ Pushing is never a "move": it always goes through Push to CRM, which checks the 
 - Phone numbers show as +971 50 123 4567. A lead with no company yet shows the start of its message as its title, so it can be told apart from the others.
 - Rows open with a click, a tap, or Enter and Space from the keyboard. Escape closes Settings. **Save settings** stays pinned at the bottom of the Settings panel.
 - **Look (Graphite Blue, Dec 2026):** flat dark navy surfaces, thin lines, one Lapiz blue for the main action and the open page, the white Lapiz logo top left, Geist font. No glass blur, glow or background photo. The theme lives in the last block of `app/globals.css`.
+
+## Leads from Zoho CRM, repeats, closed and lifetime value (Dec 2026)
+
+- **All of 2026:** every Zoho CRM lead created from 1 January 2026 is brought in under Sent to CRM, with the CRM owner as salesman and the CRM's own source (Self Research, External Referral, Facebook...). Fetch and the nightly run add new ones; Settings, "Bring in all CRM leads since 1 Jan 2026", redoes the year. Nothing in Zoho is changed.
+- **Salesmen's own leads:** Self Research and Cold Call are leads the salesman found himself, so ROI leaves them out unless "Include leads salesmen found themselves" is ticked (or that source is picked).
+- **Repeats on Fetch:** a new lead with the same phone, email or company as a lead already in Zoho CRM goes to Not a lead with the note "Already in Zoho CRM: given to X on date", and keeps that salesman. Brought back with "It is a lead", it is not moved again.
+- **Existing Books customers:** a new lead from a Books customer stays in New leads, noted "Existing Books customer", and goes to the salesman who looks after that customer in Books (unless Tarun forwarded it to someone by email).
+- **Forwarded enquiries:** an old website enquiry forwarded again keeps the date of the original enquiry; a colleague's @lapizblue.com address is never taken as the customer's email; AI only picks a salesman from Sales roles, never a manager named in a signature.
+- **Closed:** a lead is Closed as soon as Zoho Books has an invoice for its customer dated on or after the lead day. Matches on the same TRN, phone or email are confirmed by themselves, so this needs no click; a match on the name alone still asks Yes or No.
+- **ROI is invoices only:** quotes are shown but never counted. **Lifetime value** is every invoice (less credit notes) from the lead day to today, per lead and per salesman, with days to close, number of invoices, and in how many months the customer bought.

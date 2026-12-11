@@ -1,5 +1,6 @@
 import { requireUser, json } from '@/lib/auth';
 import { runBooksSync, syncState } from '@/lib/books-sync';
+import { importCrmLeads } from '@/lib/crm-import';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // the Vercel function limit; the run stops itself before that
@@ -20,7 +21,10 @@ export async function GET(req) {
     return json(await syncState());
   }
   try {
-    return json(await runBooksSync({ budgetMs: BUDGET_MS }));
+    // New CRM leads first, so tonight's matching already sees them.
+    const started = Date.now();
+    await importCrmLeads().catch(() => null);
+    return json(await runBooksSync({ budgetMs: BUDGET_MS - (Date.now() - started) }));
   } catch (e) {
     return json({ error: `The Books sync could not run: ${e.message}` }, 500);
   }

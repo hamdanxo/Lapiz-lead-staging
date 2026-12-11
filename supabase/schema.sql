@@ -192,3 +192,8 @@ create table if not exists ad_spend (
   unique (month, channel)
 );
 alter table ad_spend enable row level security;
+
+-- Dec 2026: leads brought in from Zoho CRM keep the CRM's own source (Self Research,
+-- External Referral, Facebook...), so the source list is no longer fixed.
+alter table drafts drop constraint if exists drafts_source_check;
+create index if not exists drafts_crm_lead_idx on drafts (crm_lead_id);

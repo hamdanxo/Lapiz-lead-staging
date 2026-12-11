@@ -3,6 +3,7 @@ import { periodRange, dayKey } from '@/lib/reports';
 import { roiSummary, spendInRange, returnOnSpend } from '@/lib/roi';
 import { db } from '@/lib/db';
 import { allMoney } from '@/lib/roi-data';
+import { OWN_SOURCES } from '@/lib/text';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -27,7 +28,11 @@ export async function GET(req) {
     const { leads, owned } = await allMoney();
     const salesman = pick('salesman');
     const source = pick('source');
-    const picked = leads.filter((l) => (!salesman || (l.salesman || 'No salesman') === salesman) && (!source || l.source === source));
+    // Leads a salesman found himself are left out unless asked for (or picked as the source).
+    const own = pick('own') === '1';
+    const isOwn = (l) => OWN_SOURCES.includes(l.source);
+    const picked = leads.filter((l) => (!salesman || (l.salesman || 'No salesman') === salesman)
+      && (source ? l.source === source : (own || !isOwn(l))));
     const days = { fromDay: range.from ? dayKey(range.from) : null, toDay: range.to ? dayKey(range.to) : null };
     const summary = roiSummary(picked, owned, days);
     // Ad spend is for the whole company, so it is compared with all leads' money, and left out
@@ -37,7 +42,8 @@ export async function GET(req) {
     const narrowed = !!(salesman || source);
     return json({
       range,
-      filters: { salesman, source },
+      filters: { salesman, source, own },
+      ownCount: leads.filter(isOwn).length,
       salesmen: [...new Set(leads.map((l) => l.salesman || 'No salesman'))].sort(),
       sources: [...new Set(leads.map((l) => l.source).filter(Boolean))].sort(),
       ...summary,
