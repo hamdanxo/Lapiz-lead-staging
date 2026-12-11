@@ -33,9 +33,9 @@ The company WhatsApp number stays on the staff phone (WhatsApp Business app) and
 ### WhatsApp rules (non-Mayur numbers)
 
 1. **Known people are never saved.** Two sources: anyone saved in the staff phone's WhatsApp contacts (Meta syncs them to the app, table `wa_contacts`), and anyone on **Settings → Ignore these numbers**. Mayur's numbers are checked first and always work as above.
-2. **Any other number is a potential lead.** Its first message creates one entry, in **Filtered out** (or straight in **Drafts** if it already contains a keyword).
-3. **One entry per number.** While that number has an open entry (Drafts or Filtered out, not pushed or deleted) with a message in the last 7 days, new messages are added to it instead of creating another. The AI pre-fill runs again on the next Fetch.
-4. **A keyword promotes it.** When any message from that number contains a keyword from Settings, its entry moves from Filtered out to Drafts automatically.
+2. **Any other number is a potential lead.** Its first message creates one entry, in **Not a lead** (or straight in **New leads** if it already contains a keyword).
+3. **One entry per number.** While that number has an open entry (New leads or Not a lead, not pushed or deleted) with a message in the last 7 days, new messages are added to it instead of creating another. The AI pre-fill runs again on the next Fetch.
+4. **A keyword promotes it.** When any message from that number contains a keyword from Settings, its entry moves from Not a lead to New leads automatically.
 5. Replies the staff send from the phone, old chat history and Meta's retries never create or change entries.
 
 Contact sync detail: Meta only sends the phone's contacts after the partner (Dualhook) triggers the first sync, within 24 hours of connecting; after that, additions and removals arrive on their own. Until the first sync, only the manual ignore list applies.
@@ -61,16 +61,16 @@ Push creates a Zoho CRM Lead with: Company, Last Name (contact or company), Lead
 
 ## Tabs
 
-- **Drafts**: waiting for review. Select all ready → push together.
-- **Filtered out**: WhatsApp messages without a keyword, or anything parked there by hand. "Move to Drafts" if one was real.
+- **New leads**: waiting for review. Select all ready → push together.
+- **Not a lead**: WhatsApp messages without a keyword, or anything parked there by hand. "It is a lead" if one was real.
 - **Sent to CRM**: everything pushed, with "Open in CRM". Shows the Books customer question and what the lead earned (see below). Can be recalled (see below) or removed from the list (the CRM lead is untouched).
 - **Reports**: how many leads actually reached the CRM, by period, salesman, brand and source. Read-only.
 
-All three lead lists have a **Newest first / Oldest first** toggle above them. Drafts and Filtered out sort by the date the lead came in; Sent to CRM sorts by the date it was sent.
+All three lead lists have a **Newest first / Oldest first** toggle above them. New leads and Not a lead sort by the date the lead came in; Sent to CRM sorts by the date it was sent.
 
 ## Reports
 
-Counts **only leads that were pushed to Zoho CRM**, by the date the lead came in (not the date it was pushed; the date sent is shown as a column so both are visible). Leads sitting in Drafts, parked in Filtered out, or removed from the list are not counted.
+Counts **only leads that were pushed to Zoho CRM**, by the date the lead came in (not the date it was pushed; the date sent is shown as a column so both are visible). Leads sitting in New leads, parked in Not a lead, or removed from the list are not counted.
 
 - **Period**: This week (weeks start Monday), This month, Last month, a chosen month, a chosen year, All time, or custom from/to dates (both days included).
 - **Dubai time.** A lead that arrives at 00:30 Dubai on 1 October counts in October, even though in UTC it is still 30 September. The dates on screen are Dubai dates too.
@@ -105,7 +105,7 @@ A match the app found is only a **suggestion**. The lead card in **Sent to CRM**
 - **Draft and cancelled (void) documents are ignored.**
 - **No end date.** A document counts from the day the lead came in, for ever, until someone opens the lead in Sent to CRM and presses **Stop counting** (that day still counts). **Start counting again** undoes it. If the same customer came in as two leads, each invoice counts once, for the newer lead dated on or before it.
 - **Ad spend** is typed in on the ROI page per month and channel (Google Ads, Meta, Other). For the period on screen the page shows the spend (a part month gets its share day by day), the return (money earned per AED 1 spent) and ROI % ((money minus spend) divided by spend). Hidden when the page is narrowed to one salesman or source, because spend is company wide.
-- **Follow-ups** (sidebar, red number) lists leads that need someone to act: in Drafts for more than a day; found in Books and waiting for Yes or No; sent to CRM and matched but no quote after 7 days; a quote 14 days old with nothing invoiced since; sent to CRM 14 days ago and still not a Books customer. Stopped leads are left out.
+- **Follow-ups** (sidebar, red number) lists leads that need someone to act: in New leads for more than a day; found in Books and waiting for Yes or No; sent to CRM and matched but no quote after 7 days; a quote 14 days old with nothing invoiced since; sent to CRM 14 days ago and still not a Books customer. Stopped leads are left out.
 - **One daily email** at 8:41am Dubai to the addresses in Settings, Daily email: yesterday's new and sent leads, this month's money, and the follow-up lists. Skipped on days with nothing to say. Sent from the connected Zoho Mail inbox, which needs the send permission (reconnect Zoho Mail once).
 - **The ROI page** shows, for a period: money earned (by invoice date), leads in and how many bought (by the day the lead came in), money per lead, a salesman scorecard, money by month, by brand (a lead's money split equally between its brands) and by source, and the top leads.
 - **The credit always goes to the lead's salesman.** If Books invoiced the work under a different salesperson, the card says "Invoiced under X. The lead still counts for *the lead's salesman*." The money does not move.
@@ -123,10 +123,10 @@ A lead can be moved one at a time (buttons on the card) or several at once (tick
 
 | From → To | Button | What happens |
 |---|---|---|
-| Drafts → Filtered out | Move to Filtered out | Parks it. Nothing else changes. |
-| Filtered out → Drafts | Move to Drafts | Back for review. |
-| Sent to CRM → Drafts | Recall to Drafts | **Recall.** The lead is deleted in Zoho CRM (Zoho keeps it in its Recycle Bin for 60 days), its documents are marked "not in CRM" so the next push re-attaches them, and the card returns to Drafts with all its fields so it can be fixed and pushed again as a fresh CRM lead. |
-| Sent to CRM → Filtered out | Recall to Filtered out | Same recall, parked instead. |
+| New leads → Not a lead | Move to Not a lead | Parks it. Nothing else changes. |
+| Not a lead → New leads | It is a lead | Back for review. |
+| Sent to CRM → New leads | Recall to New leads | **Recall.** The lead is deleted in Zoho CRM (Zoho keeps it in its Recycle Bin for 60 days), its documents are marked "not in CRM" so the next push re-attaches them, and the card returns to New leads with all its fields so it can be fixed and pushed again as a fresh CRM lead. |
+| Sent to CRM → Not a lead | Recall to Not a lead | Same recall, parked instead. |
 
 Recall limits, shown in the confirm dialog:
 - Emails Zoho already sent to the salesman when the lead was created cannot be undone.
@@ -159,3 +159,21 @@ Pushing is never a "move": it always goes through Push to CRM, which checks the 
 
 - `MAYUR_PIN` and a separate Mayur form: old idea, dropped. Mayur uses WhatsApp.
 - Supabase Auth email/password logins and the `/reset` page: replaced by the shared PIN in October 2026 and removed.
+
+## Layout on laptop and phone
+
+- **Laptop:** sidebar on the left with every page and its count; **Fetch leads** sits top right and only shows on New leads, the one page it changes. Settings and Sign out are at the bottom of the sidebar.
+- **Phone:** the pages move to a bar at the bottom of the screen (New, Not lead, Sent, Follow-up, ROI, Reports) with their counts. The gear at the top right opens Settings, and Sign out is at the top of Settings. Filter chips scroll sideways instead of wrapping.
+- Phone numbers show as +971 50 123 4567. A lead with no company yet shows the start of its message as its title, so it can be told apart from the others.
+- Rows open with a click, a tap, or Enter and Space from the keyboard. Escape closes Settings. **Save settings** stays pinned at the bottom of the Settings panel.
+- **Look (Graphite Blue, Dec 2026):** flat dark navy surfaces, thin lines, one Lapiz blue for the main action and the open page, the white Lapiz logo top left, Geist font. No glass blur, glow or background photo. The theme lives in the last block of `app/globals.css`.
+
+## Leads from Zoho CRM, repeats, closed and lifetime value (Dec 2026)
+
+- **All of 2026:** every Zoho CRM lead created from 1 January 2026 is brought in under Sent to CRM, with the CRM owner as salesman and the CRM's own source (Self Research, External Referral, Facebook...). Fetch and the nightly run add new ones; Settings, "Bring in all CRM leads since 1 Jan 2026", redoes the year. Nothing in Zoho is changed.
+- **Salesmen's own leads:** Self Research and Cold Call are leads the salesman found himself, so ROI leaves them out unless "Include leads salesmen found themselves" is ticked (or that source is picked).
+- **Repeats on Fetch:** a new lead with the same phone, email or company as a lead already in Zoho CRM goes to Not a lead with the note "Already in Zoho CRM: given to X on date", and keeps that salesman. Brought back with "It is a lead", it is not moved again.
+- **Existing Books customers:** a new lead from a Books customer stays in New leads, noted "Existing Books customer", and goes to the salesman who looks after that customer in Books (unless Tarun forwarded it to someone by email).
+- **Forwarded enquiries:** an old website enquiry forwarded again keeps the date of the original enquiry; a colleague's @lapizblue.com address is never taken as the customer's email; AI only picks a salesman from Sales roles, never a manager named in a signature.
+- **Closed:** a lead is Closed as soon as Zoho Books has an invoice for its customer dated on or after the lead day. Matches on the same TRN, phone or email are confirmed by themselves, so this needs no click; a match on the name alone still asks Yes or No.
+- **ROI is invoices only:** quotes are shown but never counted. **Lifetime value** is every invoice (less credit notes) from the lead day to today, per lead and per salesman, with days to close, number of invoices, and in how many months the customer bought.
